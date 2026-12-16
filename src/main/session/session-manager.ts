@@ -25,6 +25,11 @@ import type {
   FileAttachmentContent,
 } from '../../renderer/types';
 import type { DatabaseInstance, SessionRow, TraceStepRow } from '../db/database';
+import {
+  createRoleSessionSnapshot,
+  parseRoleSessionSnapshot,
+  type RoleSessionSnapshot,
+} from '../agent/role-session-policy';
 import { PathResolver } from '../sandbox/path-resolver';
 import { SessionNotFoundError } from './session-errors';
 import {
@@ -65,7 +70,8 @@ interface AgentRunner {
     session: Session,
     prompt: string,
     existingMessages: Message[],
-    configSnapshot?: ReturnType<typeof configStore.getAll>
+    configSnapshot?: ReturnType<typeof configStore.getAll>,
+    roleSnapshot?: RoleSessionSnapshot
   ): Promise<void>;
   cancel(sessionId: string): void;
   clearSdkSession?(sessionId: string): void;
@@ -277,19 +283,29 @@ export class SessionManager {
     allowedTools?: string[],
     content?: ContentBlock[],
     memoryEnabled?: boolean,
-    model?: string
+    model?: string,
+    agentName?: string
   ): Promise<Session> {
     log('[SessionManager] Starting new session:', title);
 
     const config = configStore.getAll();
+    const preset =
+      agentName === undefined
+        ? undefined
+        : config.subagent?.presets.find((p) => p.name === agentName);
+    if (agentName !== undefined && !preset) throw new Error('未找到指定的 Agent');
     const session = this.createSession(title, cwd, allowedTools, memoryEnabled);
-    session.model = model === undefined ? config.model : model.trim();
+    session.model = (model ?? (preset?.model || config.model)).trim();
     if (!session.model) throw new Error('模型不能为空');
     const snapshot = this.withSelectedModel(config, session.model);
     this.validateRuntimeConfig(snapshot);
 
     // Save the identity captured with the model, rather than rereading global state.
-    this.saveSession(session, snapshot);
+    this.saveSession(
+      session,
+      snapshot,
+      preset ? createRoleSessionSnapshot({ ...preset, model: session.model }) : undefined
+    );
 
     // Start processing the prompt with content blocks
     this.enqueuePrompt(session, prompt, content);
@@ -349,7 +365,11 @@ export class SessionManager {
   }
 
   // Save session to database
-  private saveSession(session: Session, config: ReturnType<typeof configStore.getAll>) {
+  private saveSession(
+    session: Session,
+    config: ReturnType<typeof configStore.getAll>,
+    roleSnapshot?: RoleSessionSnapshot
+  ) {
     this.db.sessions.create({
       id: session.id,
       title: session.title,
@@ -363,6 +383,7 @@ export class SessionManager {
       model: session.model || null,
       config_set_id: config.activeConfigSetId,
       profile_key: config.activeProfileKey,
+      role_snapshot: roleSnapshot ? JSON.stringify(roleSnapshot) : null,
       created_at: session.createdAt,
       updated_at: session.updatedAt,
     });
@@ -751,11 +772,18 @@ export class SessionManager {
         const messagesForContext = [...existingMessages, userMessage];
 
         // The submitted snapshot, not the latest selection, belongs to this turn.
+        const roleRow = this.db.sessions.get(session.id);
+        if (!roleRow) throw new SessionNotFoundError(session.id);
+        const roleSnapshot =
+          roleRow.role_snapshot == null
+            ? undefined
+            : parseRoleSessionSnapshot(roleRow.role_snapshot);
         await this.agentRunner.run(
           { ...session, model: config.model },
           enhancedPrompt,
           messagesForContext,
-          config
+          config,
+          roleSnapshot
         );
 
         if (this.extensionManager) {

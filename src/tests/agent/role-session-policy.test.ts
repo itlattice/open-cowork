@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createRoleSessionSnapshot,
   filterRoleSessionTools,
+  parseRoleSessionSnapshot,
   resolveRoleSkillPaths,
 } from '../../main/agent/role-session-policy';
 import { buildPiSessionRuntimeSignature } from '../../main/agent/pi-session-runtime';
@@ -30,6 +31,47 @@ describe('independent role session policy', () => {
       skills: ['builtin:review'],
       allowedTools: ['read'],
     });
+  });
+
+  it('parses only snapshot fields and discards extra credentials', () => {
+    const snapshot = parseRoleSessionSnapshot(
+      JSON.stringify({
+        version: 1,
+        name: 'reader',
+        prompt: 'review',
+        model: 'model',
+        skills: ['builtin-review'],
+        allowedTools: ['read'],
+        apiKey: 'secret',
+      })
+    );
+    expect(snapshot).toEqual({
+      version: 1,
+      name: 'reader',
+      prompt: 'review',
+      model: 'model',
+      skills: ['builtin-review'],
+      allowedTools: ['read'],
+    });
+  });
+
+  it.each([
+    'null',
+    '[]',
+    '{}',
+    '{',
+    JSON.stringify({ version: 2, name: 'a', prompt: '', model: '', skills: [] }),
+    JSON.stringify({ version: 1, name: 'a', prompt: '', model: '', skills: [1] }),
+    JSON.stringify({
+      version: 1,
+      name: 'a',
+      prompt: '',
+      model: '',
+      skills: [],
+      allowedTools: null,
+    }),
+  ])('rejects invalid or unsupported snapshots: %s', (json) => {
+    expect(() => parseRoleSessionSnapshot(json)).toThrow();
   });
 
   it.each(['coding', 'mcp', 'plugin', 'extension', 'sdk-extension'])(

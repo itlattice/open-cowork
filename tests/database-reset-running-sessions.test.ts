@@ -68,6 +68,48 @@ describe('database startup reconciliation', () => {
   });
 });
 
+describe('role snapshot persistence', () => {
+  it('persists only role fields across reopen and prevents updates', () => {
+    const db = initDatabase();
+    db.sessions.create({
+      ...makeSession('role', 'idle'),
+      role_snapshot: JSON.stringify({
+        version: 1,
+        name: 'reader',
+        prompt: 'review',
+        model: 'm',
+        skills: [],
+        allowedTools: ['read'],
+        apiKey: 'secret',
+      }),
+    });
+    db.sessions.update('role', { role_snapshot: null });
+    closeDatabase();
+    const stored = initDatabase().sessions.get('role')?.role_snapshot;
+    expect(JSON.parse(stored!)).toEqual({
+      version: 1,
+      name: 'reader',
+      prompt: 'review',
+      model: 'm',
+      skills: [],
+      allowedTools: ['read'],
+    });
+    expect(stored).not.toContain('secret');
+  });
+
+  it('rejects invalid snapshots and leaves old sessions without a snapshot', () => {
+    const db = initDatabase();
+    db.sessions.create(makeSession('old', 'idle'));
+    expect(db.sessions.get('old')?.role_snapshot).toBeNull();
+    expect(() =>
+      db.sessions.create({ ...makeSession('bad', 'idle'), role_snapshot: '{' })
+    ).toThrow();
+    expect(() =>
+      db.sessions.create({ ...makeSession('bad', 'idle'), role_snapshot: '{"version":2}' })
+    ).toThrow();
+  });
+});
+
 describe('sessions.update updated_at', () => {
   it('honors an explicitly provided updated_at instead of overwriting it', () => {
     const db = initDatabase();

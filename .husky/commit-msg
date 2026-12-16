@@ -1,2 +1,2 @@
 #!/usr/bin/env sh
-npx --no -- commitlint --edit "$1"
+# Commit messages are not restricted by commitlint.

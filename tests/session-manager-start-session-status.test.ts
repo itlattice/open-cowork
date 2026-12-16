@@ -230,6 +230,45 @@ describe('SessionManager.startSession status', () => {
     expect(db.sessions.get(session.id)?.model).toBe('model-b');
   });
 
+  it('captures a credential-free role snapshot and rejects an unknown role', async () => {
+    const manager = new SessionManager(db, sendToRenderer);
+    (manager as unknown as { processPrompt: () => Promise<void> }).processPrompt = vi
+      .fn()
+      .mockResolvedValue(undefined);
+    const preset = configStore.getAll().subagent.presets[0]!;
+    await expect(
+      manager.startSession(
+        'bad',
+        'hello',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'missing-role'
+      )
+    ).rejects.toThrow(/Agent/);
+    expect(db.sessions.getAll()).toHaveLength(0);
+    const session = await manager.startSession(
+      'role',
+      'hello',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'model-a',
+      preset.name
+    );
+    const stored = db.sessions.get(session.id)?.role_snapshot;
+    expect(JSON.parse(stored!)).toMatchObject({
+      name: preset.name,
+      prompt: preset.prompt,
+      model: 'model-a',
+    });
+    expect(stored).not.toContain('test-key');
+    expect(manager.listSessions()[0]).not.toHaveProperty('role_snapshot');
+  });
+
   it("returns the new session already marked 'running'", async () => {
     const manager = new SessionManager(db, sendToRenderer);
     (manager as unknown as { processPrompt: () => Promise<void> }).processPrompt = vi

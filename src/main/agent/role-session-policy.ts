@@ -62,6 +62,33 @@ export function createRoleSessionSnapshot(role: {
   };
 }
 
+/** Reject malformed or unsupported snapshots rather than silently dropping role restrictions. */
+export function parseRoleSessionSnapshot(json: string): RoleSessionSnapshot {
+  const value: unknown = JSON.parse(json);
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Invalid role snapshot');
+  const role = value as Record<string, unknown>;
+  const stringArray = (v: unknown): v is string[] =>
+    Array.isArray(v) && v.every((x) => typeof x === 'string');
+  if (
+    role.version !== 1 ||
+    typeof role.name !== 'string' ||
+    typeof role.prompt !== 'string' ||
+    typeof role.model !== 'string' ||
+    !stringArray(role.skills) ||
+    (role.allowedTools !== undefined && !stringArray(role.allowedTools))
+  ) {
+    throw new Error('Invalid role snapshot');
+  }
+  return createRoleSessionSnapshot({
+    name: role.name,
+    prompt: role.prompt,
+    model: role.model,
+    skills: role.skills,
+    allowedTools: role.allowedTools as string[] | undefined,
+  });
+}
+
 export type RoleToolSource = 'coding' | 'mcp' | 'plugin' | 'extension' | 'sdk-extension';
 
 /**

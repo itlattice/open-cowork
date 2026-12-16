@@ -8,6 +8,7 @@ import { app } from 'electron';
 import { join } from 'path';
 import { existsSync, mkdirSync, statSync, renameSync, openSync, readSync, closeSync } from 'fs';
 import { log, logError, logWarn } from '../utils/logger';
+import { parseRoleSessionSnapshot } from '../agent/role-session-policy';
 
 export interface DatabaseInstance {
   // Raw database access (for advanced queries)
@@ -72,6 +73,7 @@ export interface SessionRow {
   model: string | null;
   config_set_id?: string | null;
   profile_key?: string | null;
+  role_snapshot?: string | null; // Validated, credential-free JSON
   created_at: number;
   updated_at: number;
 }
@@ -254,6 +256,7 @@ function initializeSchema(database: Database.Database): void {
     ensureColumn(database, 'sessions', 'model', 'model TEXT');
     ensureColumn(database, 'sessions', 'config_set_id', 'config_set_id TEXT');
     ensureColumn(database, 'sessions', 'profile_key', 'profile_key TEXT');
+    ensureColumn(database, 'sessions', 'role_snapshot', 'role_snapshot TEXT');
 
     // Create messages table
     database.exec(`
@@ -455,8 +458,8 @@ export function initDatabase(): DatabaseInstance {
   // Prepare statements for better performance
   const insertSession = rawDb.prepare(`
     INSERT OR REPLACE INTO sessions
-    (id, title, claude_session_id, openai_thread_id, status, cwd, mounted_paths, allowed_tools, memory_enabled, model, config_set_id, profile_key, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, title, claude_session_id, openai_thread_id, status, cwd, mounted_paths, allowed_tools, memory_enabled, model, config_set_id, profile_key, role_snapshot, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   // Note: Dynamic update queries are built in sessions.update() for flexibility
@@ -553,6 +556,9 @@ export function initDatabase(): DatabaseInstance {
           session.model,
           session.config_set_id ?? null,
           session.profile_key ?? null,
+          session.role_snapshot == null
+            ? null
+            : JSON.stringify(parseRoleSessionSnapshot(session.role_snapshot)),
           session.created_at,
           session.updated_at
         );
@@ -560,7 +566,7 @@ export function initDatabase(): DatabaseInstance {
 
       update: (id: string, updates: Partial<SessionRow>) => {
         // Columns that must never be overwritten after insert
-        const IMMUTABLE_COLUMNS = new Set(['id', 'created_at']);
+        const IMMUTABLE_COLUMNS = new Set(['id', 'created_at', 'role_snapshot']);
 
         // Build dynamic update query
         const setClauses: string[] = [];

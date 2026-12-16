@@ -549,6 +549,14 @@ interface CachedPiSession {
  *   ANTHROPIC_AUTH_TOKEN=your_openrouter_api_key
  *   ANTHROPIC_API_KEY="" (must be empty)
  */
+function assertRoleSessionDisabled(roleSnapshot: unknown): void {
+  if (roleSnapshot) {
+    throw new Error(
+      'Independent agent sessions are not available: tool permissions cannot yet be enforced safely.'
+    );
+  }
+}
+
 export class CoworkAgentRunner {
   private sendToRenderer: (event: ServerEvent) => void;
   private saveMessage?: (message: Message) => void;
@@ -1212,11 +1220,7 @@ ${hints.join('\n')}
     // Do not allow an internal caller to bypass the public fail-closed entry.
     // Tool registration, SDK auto-extensions and call-time checks must all be
     // enforced before this guard can be removed.
-    if (roleSnapshot) {
-      throw new Error(
-        'Independent agent sessions are not available: tool permissions cannot yet be enforced safely.'
-      );
-    }
+    assertRoleSessionDisabled(roleSnapshot);
     const runStartTime = Date.now();
     logCtx('[CoworkAgentRunner] run() started');
 
