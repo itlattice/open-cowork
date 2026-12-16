@@ -133,8 +133,8 @@ export async function listProviderModels(input: {
     }
     const next =
       protocol === 'gemini'
-        ? data.nextPageToken
-        : protocol === 'anthropic' && data.has_more
+        ? data?.nextPageToken
+        : protocol === 'anthropic' && data?.has_more
           ? data.last_id
           : undefined;
     if (!next) return models;
