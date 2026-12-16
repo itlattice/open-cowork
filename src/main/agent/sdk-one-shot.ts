@@ -12,7 +12,6 @@ import {
 } from '../config/auth-utils';
 import { log, logWarn } from '../utils/logger';
 import { normalizeGeneratedTitle } from '../session/session-title-utils';
-import { getSharedAuthStorage } from './shared-auth';
 import {
   applyPiModelRuntimeOverrides,
   buildSyntheticPiModel,
@@ -172,9 +171,10 @@ export async function runPiAiOneShot(
   }
 ): Promise<{ text: string; hasThinking: boolean; durationMs: number }> {
   const modelString = resolvePiModelString(config);
-  const keyProvider = config.customProtocol || config.provider || 'anthropic';
-  const parts = modelString.split('/');
-  const provider = parts.length >= 2 ? parts[0] : keyProvider || 'anthropic';
+  const keyProvider =
+    resolvePiRouteProtocol(config.provider, config.customProtocol) === 'gemini'
+      ? 'google'
+      : resolvePiRouteProtocol(config.provider, config.customProtocol);
 
   // Normalize base URL for OpenAI-compatible providers (strips copy-pasted endpoint suffixes)
   const routeProtocol = resolvePiRouteProtocol(config.provider, config.customProtocol);
@@ -189,6 +189,7 @@ export async function runPiAiOneShot(
     customBaseUrl: effectiveBaseUrl,
     rawProvider: config.provider || 'anthropic',
     customProtocol: config.customProtocol,
+    restrictToProvider: true,
   });
 
   if (!piModel) {
@@ -224,17 +225,9 @@ export async function runPiAiOneShot(
   // piModel is guaranteed non-undefined after synthetic fallback
   const resolvedModel = piModel!;
 
-  // Set API key via AuthStorage (for agent sessions) AND env vars (for pi-ai completeSimple)
+  // Pass credentials directly to this request; one-shot calls must not mutate
+  // the authentication state of concurrently running agent sessions.
   const apiKey = config.apiKey?.trim();
-  if (apiKey) {
-    const authStorage = getSharedAuthStorage();
-    // Set for the config provider
-    authStorage.setRuntimeApiKey(provider, apiKey);
-    // Also set for the model's native provider if different
-    if (resolvedModel.provider !== provider) {
-      authStorage.setRuntimeApiKey(resolvedModel.provider, apiKey);
-    }
-  }
 
   const start = Date.now();
 

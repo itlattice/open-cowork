@@ -26,7 +26,7 @@ index 29ae8cf..da97105 100644
 + *
 + * Do not delete top-level `reasoning_content`. Legacy deepseek-reasoner rejected
 + * that field on input, but DeepSeek V4 thinking mode requires it on subsequent
-+ * requests that carry `tools` (Open Cowork always does). Omitting it 400s with
++ * requests that carry `tools` (WorkBoxs always does). Omitting it 400s with
 + * "reasoning_content in the thinking mode must be passed back".
 + */
 +function stripThinkingBlocksFromOpenAICompatibleMessages(messages) {

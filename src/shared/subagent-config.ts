@@ -7,6 +7,7 @@ export interface SubagentPreset {
   prompt: string;
   model: string;
   allowedTools?: string[];
+  skills?: string[];
 }
 
 export interface SubagentConfig {
@@ -58,6 +59,9 @@ const configSchema = Type.Object({
       prompt: Type.String({ minLength: 1, maxLength: 10000 }),
       model: Type.String({ maxLength: 200 }),
       allowedTools: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+      skills: Type.Optional(
+        Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 200 })
+      ),
     }),
     { maxItems: 30 }
   ),
@@ -82,6 +86,7 @@ export function normalizeSubagentConfig(input: unknown = DEFAULT_SUBAGENT_CONFIG
       name,
       model: preset.model.trim(),
       allowedTools: preset.allowedTools?.map((tool) => tool.trim()).filter(Boolean),
+      skills: [...new Set((preset.skills ?? []).map((skill) => skill.trim()).filter(Boolean))],
     };
   });
   const defaultAgent = config.defaultAgent.trim();

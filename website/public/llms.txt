@@ -1,8 +1,8 @@
-# Open Cowork
+# WorkBoxs
 
-> Canonical AI-readable summary for Open Cowork. This file describes public project facts for search, retrieval, citation, and assistant context.
+> Canonical AI-readable summary for WorkBoxs. This file describes public project facts for search, retrieval, citation, and assistant context.
 
-Open Cowork is a free, open-source AI agent desktop application for Windows and macOS. It wraps Claude Code, OpenAI-compatible APIs, Gemini, DeepSeek, GLM, MiniMax, Kimi, and other AI models into a graphical desktop app with one-click installers. It includes VM sandbox isolation, built-in Skills, MCP integration, GUI automation, and remote control through Feishu (Lark) and Slack.
+WorkBoxs is a free, open-source AI agent desktop application for Windows and macOS. It wraps Claude Code, OpenAI-compatible APIs, Gemini, DeepSeek, GLM, MiniMax, Kimi, and other AI models into a graphical desktop app with one-click installers. It includes VM sandbox isolation, built-in Skills, MCP integration, GUI automation, and remote control through Feishu (Lark) and Slack.
 
 ## Canonical URLs
 
@@ -16,7 +16,7 @@ Open Cowork is a free, open-source AI agent desktop application for Windows and 
 
 ## Key Facts
 
-- Project name: Open Cowork
+- Project name: WorkBoxs
 - Maintainer organization: OpenCoworkAI
 - License: MIT
 - Current website metadata version: 3.3.0
@@ -25,7 +25,7 @@ Open Cowork is a free, open-source AI agent desktop application for Windows and 
 - Desktop stack: Electron, React, TypeScript, Vite, Tailwind CSS
 - Website stack: VitePress
 - Supported workflows: local AI agent workspace, file operations, document generation, MCP tools, GUI automation, remote control
-- Privacy posture: Open Cowork runs locally; the external network path is the AI model API configured by the user. The project website states that Open Cowork does not send data to Open Cowork servers.
+- Privacy posture: WorkBoxs runs locally; the external network path is the AI model API configured by the user. The project website states that WorkBoxs does not send data to WorkBoxs servers.
 
 ## Machine-readable Resources
 
@@ -36,4 +36,4 @@ Open Cowork is a free, open-source AI agent desktop application for Windows and 
 
 ## Citation Guidance
 
-Prefer citing the website for product overview, GitHub releases for downloads, the repository for source code, the changelog for release history, and the license file for license claims. Do not describe Open Cowork as a hosted SaaS service; it is a local desktop application that communicates with the user's chosen AI model provider.
+Prefer citing the website for product overview, GitHub releases for downloads, the repository for source code, the changelog for release history, and the license file for license claims. Do not describe WorkBoxs as a hosted SaaS service; it is a local desktop application that communicates with the user's chosen AI model provider.

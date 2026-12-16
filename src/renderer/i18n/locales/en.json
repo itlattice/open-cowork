@@ -18,10 +18,12 @@
     "disable": "Disable",
     "install": "Install",
     "optional": "optional",
-    "appLogoAlt": "Open Cowork logo",
+    "appLogoAlt": "WorkBoxs logo",
     "pastedImageAlt": "Pasted {{index}}"
   },
   "welcome": {
+    "agentRole": "Agent role",
+    "defaultAgent": "Default assistant",
     "title": "How can I help you today?",
     "placeholder": "Describe what you'd like to do...",
     "createFile": "Create a file",
@@ -37,7 +39,7 @@
     "starting": "Starting...",
     "chromeRequired": "Chrome",
     "notionRequired": "Notion",
-    "logoAlt": "Open Cowork logo",
+    "logoAlt": "WorkBoxs logo",
     "pastedImageAlt": "Pasted {{index}}",
     "quickPromptCreate": "Create a new file for me",
     "quickPromptCrunch": "Help me analyze and process data",
@@ -65,7 +67,7 @@
     "schedule": "Schedules",
     "scheduleDesc": "Alarm-style prompt automation",
     "remote": "Remote Control",
-    "remoteDesc": "Use Open Cowork from Feishu and other channels",
+    "remoteDesc": "Use WorkBoxs from Feishu and other channels",
     "logs": "Logs",
     "logsDesc": "View and export application logs",
     "panelDesc": "Configure your workspace, tools, and account behavior.",
@@ -156,8 +158,12 @@
     "currentLanguage": "Current language"
   },
   "api": {
+    "modelListInput": "Enter model ID",
+    "modelListAdd": "Add",
+    "modelListRemove": "Remove",
+    "discoveredModelList": "Discovered models",
     "firstRunTitle": "Set Up API",
-    "firstRunSubtitle": "Configure a provider to start using Open Cowork",
+    "firstRunSubtitle": "Configure a provider to start using WorkBoxs",
     "settingsTitle": "API Settings",
     "settingsSubtitle": "Manage provider, key, and model settings",
     "configSet": "Config Set",
@@ -657,6 +663,16 @@
     "exportPending": "Wait until this conversation finishes before exporting."
   },
   "chat": {
+    "boundAgent": "Bound agent",
+    "binding": {
+      "unbound": "This session has no model configuration",
+      "invalid": "The session configuration is no longer available",
+      "empty": "The bound configuration has no models",
+      "choose": "Choose configuration",
+      "confirm": "Confirm binding",
+      "cancel": "Cancel"
+    },
+    "sessionModelsUnavailable": "Session models unavailable",
     "sendMessage": "Send message",
     "stop": "Stop",
     "processing": "Processing...",
@@ -664,7 +680,7 @@
     "loadingConversation": "Loading conversation...",
     "startConversation": "Start the conversation",
     "startFailed": "Failed to start session. Please try again.",
-    "disclaimer": "Open Cowork is AI-powered and may make mistakes. Please double-check responses.",
+    "disclaimer": "WorkBoxs is AI-powered and may make mistakes. Please double-check responses.",
     "noModel": "No model",
     "modelCycled": "Switched model to {{model}}",
     "modelCycledSet": "Switched to {{name}} ({{model}})",
@@ -1013,6 +1029,13 @@
     "retry": "Try again"
   },
   "subagentSettings": {
+    "edit": "Edit agent",
+    "cancel": "Cancel",
+    "skills": "Skills",
+    "skillsLoadError": "Could not load skills. Existing selections are preserved.",
+    "invalidRows": "Names must be unique and instructions are required.",
+    "invalidModel": "Model is not in the active profile's supported models",
+    "inheritModel": "Inherit model",
     "invalidConfig": "Stored subagent settings are invalid: {{error}}. Save valid settings to repair them.",
     "noTools": "No tools allowed",
     "model": "Default child model (active API provider)",

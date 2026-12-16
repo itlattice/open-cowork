@@ -11,6 +11,28 @@ import {
 } from '../src/main/agent/pi-model-resolution';
 
 describe('pi model resolution helpers', () => {
+  it('keeps configured endpoints and provider for synthetic models', () => {
+    const registry = buildSyntheticPiModel(
+      'x',
+      'anthropic',
+      'anthropic',
+      'https://registry.example'
+    );
+    expect(
+      applyPiModelRuntimeOverrides(registry, {
+        rawProvider: 'anthropic',
+        customBaseUrl: 'https://configured.example',
+      }).baseUrl
+    ).toBe('https://configured.example');
+    expect(
+      resolveSyntheticPiModelFallback({
+        rawModel: 'other/model',
+        resolvedModelString: 'other/model',
+        rawProvider: 'anthropic',
+        routeProtocol: 'anthropic',
+      }).provider
+    ).toBe('anthropic');
+  });
   it('skips invalid custom raw provider lookups and deduplicates candidates', () => {
     const candidates = buildPiModelLookupCandidates('openai/gpt-5.4', {
       configProvider: 'openai',

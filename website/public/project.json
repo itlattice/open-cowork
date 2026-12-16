@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "name": "Open Cowork",
+  "name": "WorkBoxs",
   "organization": "OpenCoworkAI",
   "canonicalUrl": "https://opencoworkai.github.io/open-cowork/",
   "localizedUrls": {
@@ -80,7 +80,7 @@
     "localFirst": true,
     "workspaceBoundary": "File operations are restricted to the selected workspace folder.",
     "vmIsolation": ["WSL2 on Windows", "Lima on macOS"],
-    "dataPolicy": "Open Cowork runs locally; the external network path is the AI model API configured by the user. The project website states that Open Cowork does not send data to Open Cowork servers."
+    "dataPolicy": "WorkBoxs runs locally; the external network path is the AI model API configured by the user. The project website states that WorkBoxs does not send data to WorkBoxs servers."
   },
   "machineReadableResources": {
     "llmsTxt": "https://opencoworkai.github.io/open-cowork/llms.txt",

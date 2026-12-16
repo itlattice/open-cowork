@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+/** @vitest-environment happy-dom */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, fireEvent, screen, cleanup } from '@testing-library/react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_SUBAGENT_CONFIG, type SubagentConfig } from '../src/shared/subagent-config';
@@ -18,7 +20,13 @@ import { SettingsSubagents } from '../src/renderer/components/settings/SettingsS
 
 beforeEach(() => {
   mocks.config = structuredClone(DEFAULT_SUBAGENT_CONFIG);
+  Object.defineProperty(window, 'electronAPI', {
+    configurable: true,
+    value: { skills: { getAll: vi.fn().mockResolvedValue([]) } },
+  });
 });
+
+afterEach(cleanup);
 
 describe('subagent settings validation', () => {
   it.each([NaN, 0, 9, 1.5])('marks invalid concurrency %s and disables save', (value) => {
@@ -32,16 +40,21 @@ describe('subagent settings validation', () => {
 
   it.each(['', '   '])('marks empty role instructions %j and disables save', (prompt) => {
     mocks.config.presets[0].prompt = prompt;
-    const html = renderToStaticMarkup(createElement(SettingsSubagents));
-    expect(html).toContain('aria-describedby="subagent-instructions-error"');
-    expect(html).toContain('subagentSettings.instructionsRequired');
-    expect(html).toMatch(/<button disabled=""[^>]*>.*subagentSettings.save<\/button>/s);
+    render(createElement(SettingsSubagents));
+    fireEvent.click(screen.getByRole('button', { name: 'subagentSettings.edit reviewer' }));
+    const textarea = screen.getByRole('textbox', { name: /subagentSettings.instructions/ });
+    expect(textarea.getAttribute('aria-describedby')).toBe('subagent-instructions-error');
+    expect(screen.getByText('subagentSettings.instructionsRequired').id).toBe(
+      'subagent-instructions-error'
+    );
+    expect(screen.getByRole('dialog').querySelector('button[disabled]')).not.toBeNull();
   });
 
   it('keeps missing instructions visible for an unselected role', () => {
     mocks.config.presets[1].prompt = '';
     const html = renderToStaticMarkup(createElement(SettingsSubagents));
-    expect(html).toMatch(/<p role="alert"[^>]*>researcher<\/p>/);
+    expect(html).toContain('subagentSettings.invalidRows');
+    expect(html).toContain('researcher');
     expect(html).toMatch(/<button disabled=""[^>]*>.*subagentSettings.save<\/button>/s);
   });
 

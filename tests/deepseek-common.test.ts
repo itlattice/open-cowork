@@ -36,7 +36,7 @@ describe('deepseek-common runRg', () => {
           ':!node_modules/**',
           '.',
         ]);
-        return 'ROADMAP.md:1:# Open Cowork Roadmap\n';
+        return 'ROADMAP.md:1:# WorkBoxs Roadmap\n';
       }
       throw new Error(`unexpected command: ${command}`);
     });
@@ -45,7 +45,7 @@ describe('deepseek-common runRg', () => {
 
     expect(
       runRg(['-n', '-F', '--max-count', '2', '-e', 'Roadmap', '--glob', '!node_modules/**', '.'])
-    ).toBe('ROADMAP.md:1:# Open Cowork Roadmap');
+    ).toBe('ROADMAP.md:1:# WorkBoxs Roadmap');
   });
 
   it('returns no snippets when ripgrep and git grep are both unavailable', async () => {
@@ -190,7 +190,7 @@ describe('deepseek-common structured response parsing', () => {
             {
               message: {
                 content: '',
-                reasoning_content: '{"body":"No findings.\\n\\n*Open Cowork Bot*"}',
+                reasoning_content: '{"body":"No findings.\\n\\n*WorkBoxs Bot*"}',
                 role: 'assistant',
               },
             },
@@ -316,8 +316,8 @@ describe('deepseek-common structured response parsing', () => {
     '...',
     '…',
     '***',
-    '*Open Cowork Bot*',
-    '...\n\n*Open Cowork Bot*',
+    '*WorkBoxs Bot*',
+    '...\n\n*WorkBoxs Bot*',
     'TODO',
     'TBD',
     'FULL_MARKDOWN_REVIEW_BODY',

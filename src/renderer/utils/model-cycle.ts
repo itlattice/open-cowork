@@ -1,5 +1,21 @@
 import { API_PROVIDER_PRESETS } from '../../shared/api-model-presets';
 import type { ApiConfigSet, AppConfig, ProviderType } from '../types';
+import { useAppStore } from '../store';
+
+export function modelChoices(config: AppConfig | null | undefined): string[] {
+  if (!config) return [];
+  const activeSet = config.configSets?.find((set) => set.id === config.activeConfigSetId);
+  const profileKey = activeSet?.activeProfileKey || config.activeProfileKey;
+  const profile = activeSet?.profiles?.[profileKey] || config.profiles?.[profileKey];
+  return [
+    ...new Set((profile?.supportedModels || []).map((model) => model.trim()).filter(Boolean)),
+  ];
+}
+
+export async function setSessionModel(sessionId: string, model: string): Promise<void> {
+  await window.electronAPI.invoke({ type: 'session.setModel', payload: { sessionId, model } });
+  useAppStore.getState().updateSession(sessionId, { model });
+}
 
 export type ModelCycleDirection = 'forward' | 'backward';
 
@@ -26,11 +42,13 @@ export interface ModelCycleContext {
   config: AppConfig | null;
   settingsOpen: boolean;
   configModalOpen: boolean;
+  session?: { id: string; model?: string; supportedModels?: string[] } | null;
 }
 
 export interface ModelCycleActions {
   switchSet: (id: string) => Promise<unknown>;
   saveModel: (model: string) => Promise<unknown>;
+  setSessionModel?: (sessionId: string, model: string) => Promise<unknown>;
 }
 
 export interface ModelCycleHandlerOptions extends ModelCycleActions {
@@ -88,12 +106,20 @@ export function matchModelCycleShortcut(event: ModelCycleKeyEvent): ModelCycleDi
 }
 
 export function listModelCycleTargets(
-  config: Pick<AppConfig, 'configSets' | 'activeConfigSetId' | 'model' | 'provider'>
+  config: Pick<
+    AppConfig,
+    'configSets' | 'activeConfigSetId' | 'model' | 'provider' | 'profiles' | 'activeProfileKey'
+  >
 ): ModelCycleTarget[] {
   const sets = config.configSets || [];
   const activeId = config.activeConfigSetId || sets[0]?.id || '';
   const cycleableSets = sets.filter(
-    (set) => set.id === activeId || Boolean(getConfigSetModel(set))
+    (set) =>
+      set.id === activeId ||
+      Boolean(
+        getConfigSetModel(set) &&
+        set.profiles?.[set.activeProfileKey]?.supportedModels?.includes(getConfigSetModel(set))
+      )
   );
 
   if (cycleableSets.length > 1) {
@@ -105,20 +131,12 @@ export function listModelCycleTargets(
     }));
   }
 
-  const currentModel = config.model?.trim() || (sets[0] ? getConfigSetModel(sets[0]) : '');
-  const models: string[] = [];
-  const seen = new Set<string>();
-  for (const id of modelsForProvider(config.provider)) {
-    const trimmed = id.trim();
-    if (!trimmed || seen.has(trimmed)) {
-      continue;
-    }
-    seen.add(trimmed);
-    models.push(trimmed);
-  }
-  if (currentModel && !seen.has(currentModel)) {
-    models.unshift(currentModel);
-  }
+  const activeSet = sets.find((set) => set.id === activeId);
+  const profileKey = activeSet?.activeProfileKey || config.activeProfileKey;
+  const profile = activeSet?.profiles?.[profileKey] || config.profiles?.[profileKey];
+  const models = [
+    ...new Set((profile?.supportedModels || []).map((id) => id.trim()).filter(Boolean)),
+  ];
   if (models.length <= 1) {
     return [];
   }
@@ -177,11 +195,20 @@ export function createModelCycleKeydownHandler(
       return;
     }
 
+    const session = context.session;
+    const targets: ModelCycleTarget[] = session
+      ? [
+          ...new Set((session.supportedModels || []).map((model) => model.trim()).filter(Boolean)),
+        ].map((model) => ({
+          kind: 'model',
+          model,
+        }))
+      : listModelCycleTargets(context.config);
     const next = pickNextModelCycleTarget(
-      listModelCycleTargets(context.config),
+      targets,
       {
         configSetId: context.config.activeConfigSetId,
-        model: context.config.model,
+        model: session ? session.model || context.config.model : context.config.model,
       },
       direction
     );
@@ -196,7 +223,11 @@ export function createModelCycleKeydownHandler(
     event.stopPropagation?.();
 
     options.cycleInFlight.current = true;
-    void applyModelCycleTarget(next, options)
+    const operation = session
+      ? (options.setSessionModel?.(session.id, next.model) ??
+        Promise.reject(new Error('Session model switching unavailable')))
+      : applyModelCycleTarget(next, options);
+    void operation
       .then(() => {
         options.onCycled(next);
       })

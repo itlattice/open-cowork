@@ -16,6 +16,9 @@ export interface Session {
   allowedTools: string[];
   memoryEnabled: boolean;
   model?: string;
+  supportedModels?: string[];
+  modelBindingStatus?: 'unbound' | 'invalid' | 'empty' | 'ready';
+  agentSnapshot?: { name: string };
   createdAt: number;
   updatedAt: number;
 }
@@ -479,6 +482,8 @@ export type ClientEvent =
         title: string;
         prompt: string;
         cwd?: string;
+        model?: string;
+        agentName?: string;
         allowedTools?: string[];
         content?: ContentBlock[];
         memoryEnabled?: boolean;
@@ -488,6 +493,11 @@ export type ClientEvent =
       type: 'session.continue';
       payload: { sessionId: string; prompt: string; content?: ContentBlock[] };
     }
+  | {
+      type: 'session.bindModelConfig';
+      payload: { sessionId: string; setId: string; profileKey: string; model: string };
+    }
+  | { type: 'session.setModel'; payload: { sessionId: string; model: string } }
   | { type: 'session.stop'; payload: { sessionId: string } }
   | { type: 'session.delete'; payload: { sessionId: string } }
   | { type: 'session.rename'; payload: { sessionId: string; title: string } }
@@ -674,6 +684,7 @@ export type ProviderProfileKey =
 export type ConfigSetId = string;
 
 export interface ProviderProfile {
+  supportedModels?: string[];
   apiKey: string;
   baseUrl?: string;
   model: string;

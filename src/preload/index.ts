@@ -49,6 +49,8 @@ let ipcListener: ((event: Electron.IpcRendererEvent, data: ServerEvent) => void)
 // Allowlist of valid ClientEvent types to prevent spoofing arbitrary IPC channels
 const ALLOWED_CLIENT_EVENTS: ReadonlySet<string> = new Set<ClientEvent['type']>([
   'session.start',
+  'session.setModel',
+  'session.bindModelConfig',
   'session.continue',
   'session.stop',
   'session.delete',
@@ -218,6 +220,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('config.test', config),
     listModels: (payload: {
       provider: AppConfig['provider'];
+      customProtocol?: AppConfig['customProtocol'];
       apiKey: string;
       baseUrl?: string;
     }): Promise<ProviderModelInfo[]> => ipcRenderer.invoke('config.listModels', payload),
@@ -543,6 +546,7 @@ declare global {
         test: (config: ApiTestInput) => Promise<ApiTestResult>;
         listModels: (payload: {
           provider: AppConfig['provider'];
+          customProtocol?: AppConfig['customProtocol'];
           apiKey: string;
           baseUrl?: string;
         }) => Promise<ProviderModelInfo[]>;

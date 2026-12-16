@@ -3,6 +3,7 @@ import type { ApiConfigSet, AppConfig, ProviderProfileKey } from '../../renderer
 import en from '../../renderer/i18n/locales/en.json';
 import zh from '../../renderer/i18n/locales/zh.json';
 import {
+  modelChoices,
   applyModelCycleTarget,
   createModelCycleKeydownHandler,
   getConfigSetModel,
@@ -47,6 +48,7 @@ function makeSet(
       [profileKey]: {
         apiKey: 'sk-test',
         model,
+        supportedModels: [...new Set([model, 'gpt-5.4', 'gpt-5.4-pro', 'o4-mini'].filter(Boolean))],
       },
     },
     enableThinking: false,
@@ -69,6 +71,21 @@ function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     ...overrides,
   };
 }
+
+describe('supported model choices', () => {
+  it('uses only the active profile whitelist, removing duplicates and empty values', () => {
+    const config = makeConfig();
+    config.configSets![0]!.profiles.openai!.supportedModels = [' alpha ', 'beta', 'alpha', ''];
+    expect(modelChoices(config)).toEqual(['alpha', 'beta']);
+  });
+
+  it('does not add the current model when the whitelist is empty', () => {
+    const config = makeConfig();
+    config.configSets![0]!.profiles.openai!.supportedModels = [];
+    expect(modelChoices(config)).toEqual([]);
+    expect(listModelCycleTargets(config)).toEqual([]);
+  });
+});
 
 describe('matchModelCycleShortcut', () => {
   it('maps Ctrl+P to forward cycling', () => {
@@ -190,13 +207,9 @@ describe('listModelCycleTargets / pickNextModelCycleTarget', () => {
     expect(pickNextModelCycleTarget([], { model: 'only-one' }, 'forward')).toBeUndefined();
   });
 
-  it('keeps a custom current model in the single-set cycle list', () => {
+  it('does not add a custom current model outside the single-set whitelist', () => {
     const targets = listModelCycleTargets(makeConfig({ model: 'my-finetune' }));
-    expect(targets[0]).toEqual({ kind: 'model', model: 'my-finetune' });
-    expect(pickNextModelCycleTarget(targets, { model: 'my-finetune' }, 'forward')).toEqual({
-      kind: 'model',
-      model: 'gpt-5.4',
-    });
+    expect(targets.some((target) => target.model === 'my-finetune')).toBe(false);
   });
 
   it('reads the active profile model off a config set', () => {
@@ -207,6 +220,56 @@ describe('listModelCycleTargets / pickNextModelCycleTarget', () => {
 });
 
 describe('createModelCycleKeydownHandler', () => {
+  it('never substitutes the global profile when a session has no available models', () => {
+    const setSessionModel = vi.fn();
+    const handler = createModelCycleKeydownHandler({
+      getContext: () => ({
+        config: makeConfig(),
+        settingsOpen: false,
+        configModalOpen: false,
+        session: { id: 's1', model: 'old-model', supportedModels: [] },
+      }),
+      cycleInFlight: { current: false },
+      switchSet: vi.fn(),
+      saveModel: vi.fn(),
+      setSessionModel,
+      onCycled: vi.fn(),
+    });
+    const event = keyEvent({ ctrlKey: true });
+    handler(event);
+    expect(setSessionModel).not.toHaveBeenCalled();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('cycles only the active session even with multiple config sets', async () => {
+    const config = makeConfig({
+      model: 'custom-model',
+      activeConfigSetId: 'a',
+      configSets: [makeSet('a', 'A', 'custom-model'), makeSet('b', 'B', 'other')],
+    });
+    const switchSet = vi.fn();
+    const saveModel = vi.fn();
+    const setSessionModel = vi.fn(async () => undefined);
+    const onCycled = vi.fn();
+    const handler = createModelCycleKeydownHandler({
+      getContext: () => ({
+        config,
+        settingsOpen: false,
+        configModalOpen: false,
+        session: { id: 's1', model: 'custom-model', supportedModels: ['custom-model', 'gpt-5.4'] },
+      }),
+      cycleInFlight: { current: false },
+      switchSet,
+      saveModel,
+      setSessionModel,
+      onCycled,
+    });
+    handler(keyEvent({ ctrlKey: true }));
+    await vi.waitFor(() => expect(onCycled).toHaveBeenCalledOnce());
+    expect(setSessionModel).toHaveBeenCalledWith('s1', 'gpt-5.4');
+    expect(switchSet).not.toHaveBeenCalled();
+    expect(saveModel).not.toHaveBeenCalled();
+  });
   function setup(
     config: AppConfig,
     contextOverrides: { settingsOpen?: boolean; configModalOpen?: boolean } = {}
@@ -367,6 +430,7 @@ describe('createModelCycleKeydownHandler', () => {
 
   it('does not call preventDefault when there is no cycle target', () => {
     const lonely = makeSet('default', 'Default', 'only-one');
+    lonely.profiles.openai!.supportedModels = ['only-one'];
     const config = makeConfig({
       provider: 'not-a-provider' as AppConfig['provider'],
       model: 'only-one',

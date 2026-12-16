@@ -4,7 +4,7 @@
  * AI query execution engine (1514 lines).
  *
  * Responsibilities:
- * - Runs AI conversations via the Open Cowork agent SDK (createAgentSession)
+ * - Runs AI conversations via the WorkBoxs agent SDK (createAgentSession)
  * - Routes providers via pi-ai SDK for model resolution
  * - Bridges MCP tools into SDK ToolDefinition format
  * - Streams responses back as ServerEvents (stream.message, stream.partial, trace.step)
@@ -22,7 +22,7 @@ import {
   type ToolDefinition,
 } from '@mariozechner/pi-coding-agent';
 import { Type, type TSchema } from '@sinclair/typebox';
-import { getSharedAuthStorage, ModelRegistry } from './shared-auth';
+import { createRunAuthStorage, ModelRegistry } from './shared-auth';
 import type { Session, Message, TraceStep, ServerEvent, ContentBlock } from '../../renderer/types';
 import { v4 as uuidv4 } from 'uuid';
 import { decidePermission, rememberAlwaysAllow } from '../config/permission-rules-store';
@@ -69,6 +69,7 @@ import {
   resolvePiRegistryModel,
   resolvePiRouteProtocol,
 } from './pi-model-resolution';
+import { resolveRoleSkillPaths } from './role-session-policy';
 import { buildPiSessionRuntimeSignature } from './pi-session-runtime';
 import {
   LoopGuard,
@@ -895,7 +896,7 @@ ${hints.join('\n')}
     this._skillsAdapter = skillsAdapter;
     this.extensionManager = extensionManager;
 
-    log('[CoworkAgentRunner] Initialized with Open Cowork agent SDK');
+    log('[CoworkAgentRunner] Initialized with WorkBoxs agent SDK');
     log('[CoworkAgentRunner] Skills enabled: settingSources=[user, project], Skill tool enabled');
     if (mcpManager) {
       log('[CoworkAgentRunner] MCP support enabled');
@@ -918,8 +919,12 @@ ${hints.join('\n')}
    * the backend, but the renderer's loading spinner may not clear. This is
    * a renderer-side issue tracked as a follow-up.
    */
-  private installPermissionHook(piSession: PiAgentSession, sessionId: string): void {
-    if (!this.requestPermission) {
+  private installPermissionHook(
+    piSession: PiAgentSession,
+    sessionId: string,
+    roleTools?: ReadonlySet<string>
+  ): void {
+    if (!this.requestPermission && !roleTools) {
       log('[CoworkAgentRunner] No requestPermission callback — skipping permission hook');
       return;
     }
@@ -936,6 +941,7 @@ ${hints.join('\n')}
       logWarn(
         '[CoworkAgentRunner] Cannot access agent.setBeforeToolCall — skipping permission hook'
       );
+      if (roleTools) throw new Error('Cannot enforce role tool permissions');
       return;
     }
 
@@ -953,6 +959,13 @@ ${hints.join('\n')}
       async (ctx: any, signal?: AbortSignal): Promise<any> => {
         const toolName: string = ctx.toolCall?.name ?? '';
         const input: Record<string, unknown> = ctx.args ?? {};
+        if (roleTools && !roleTools.has(toolName)) {
+          return { block: true, reason: `Tool '${toolName}' is not allowed by the role.` };
+        }
+        // A missing permission handler must never grant a role additional access.
+        if (!requestPermission && roleTools) {
+          return { block: true, reason: 'Permission handler unavailable.' };
+        }
 
         const decision = decidePermission(sessionId, toolName, input);
         // Human-readable name for prompts/messages (e.g. MCP sanitized
@@ -976,6 +989,8 @@ ${hints.join('\n')}
             // Send the display name to the renderer so the dialog shows a
             // human-readable tool name; canonical `toolName` is still used
             // for rule matching above and "always allow" memory below.
+            if (!requestPermission)
+              return { block: true, reason: 'Permission handler unavailable.' };
             result = await requestPermission(sessionId, toolUseId, displayName, input);
           } catch (permErr) {
             logError(
@@ -1187,7 +1202,21 @@ ${hints.join('\n')}
     return model;
   }
 
-  async run(session: Session, prompt: string, existingMessages: Message[]): Promise<void> {
+  async run(
+    session: Session,
+    prompt: string,
+    existingMessages: Message[],
+    configSnapshot?: ReturnType<typeof configStore.getAll>,
+    roleSnapshot?: import('./role-session-policy').RoleSessionSnapshot
+  ): Promise<void> {
+    // Do not allow an internal caller to bypass the public fail-closed entry.
+    // Tool registration, SDK auto-extensions and call-time checks must all be
+    // enforced before this guard can be removed.
+    if (roleSnapshot) {
+      throw new Error(
+        'Independent agent sessions are not available: tool permissions cannot yet be enforced safely.'
+      );
+    }
     const runStartTime = Date.now();
     logCtx('[CoworkAgentRunner] run() started');
 
@@ -1587,7 +1616,7 @@ ${hints.join('\n')}
       logTiming('before pi-ai model resolution', runStartTime);
 
       // Resolve model via pi-ai
-      const runtimeConfig = configStore.getAll();
+      const runtimeConfig = configSnapshot ?? configStore.getAll();
       const modelString = this.getCurrentModelString(runtimeConfig.model);
       const configProtocol = resolvePiRouteProtocol(
         runtimeConfig.provider,
@@ -1603,10 +1632,11 @@ ${hints.join('\n')}
 
       let usedSyntheticModel = false;
       let piModel = resolvePiRegistryModel(modelString, {
-        configProvider: configProtocol,
+        configProvider: configProtocol === 'gemini' ? 'google' : configProtocol,
         customBaseUrl: effectiveBaseUrl,
         rawProvider: runtimeConfig.provider,
         customProtocol: runtimeConfig.customProtocol,
+        restrictToProvider: true,
       });
 
       if (!piModel) {
@@ -1659,7 +1689,7 @@ ${hints.join('\n')}
       });
 
       // Set up API keys via AuthStorage
-      const authStorage = getSharedAuthStorage();
+      const authStorage = createRunAuthStorage();
       const apiKey = runtimeConfig.apiKey?.trim();
       if (apiKey) {
         // Map our config provider to pi-ai provider name
@@ -1787,7 +1817,7 @@ ${hints.join('\n')}
       logCtx('[CoworkAgentRunner] Using pi-ai native routing for:', piModel.provider, piModel.id);
 
       // Resolve thinking level early — needed for session reuse check below
-      const enableThinking = configStore.get('enableThinking') ?? false;
+      const enableThinking = runtimeConfig.enableThinking ?? false;
       logCtx('[CoworkAgentRunner] Enable thinking mode:', enableThinking);
       type PiThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
       const thinkingLevel: PiThinkingLevel = enableThinking ? 'medium' : 'off';
@@ -1799,9 +1829,18 @@ ${hints.join('\n')}
         modelBaseUrl: piModel.baseUrl,
         effectiveCwd,
         apiKey,
-        subagent: configStore.getAll().subagent,
+        subagent: runtimeConfig.subagent,
+        roleSnapshot,
       });
-      const skillPaths = await this.resolveSkillPaths(session.id);
+      const skillPaths = roleSnapshot
+        ? resolveRoleSkillPaths(roleSnapshot.skills, {
+            builtin: this.getBuiltinSkillsPath(),
+            global: this.getConfiguredGlobalSkillsDir(),
+            project: session.cwd
+              ? [path.join(session.cwd, '.skills'), path.join(session.cwd, 'skills')]
+              : [],
+          })
+        : await this.resolveSkillPaths(session.id);
       const skillsSignature = JSON.stringify(skillPaths);
       log('[CoworkAgentRunner] Skill paths for pi ResourceLoader:', skillPaths);
 
@@ -1834,15 +1873,25 @@ ${hints.join('\n')}
         cachedSession = undefined;
       }
 
-      const extensionResult = this.extensionManager
-        ? await this.extensionManager.beforeSessionRun({
-            session,
-            prompt,
-            existingMessages,
-            isColdStart: !cachedSession,
-            sandboxIsolated: useSandboxIsolation,
-          })
-        : { promptPrefix: undefined, customTools: [] };
+      const extensionResult =
+        !roleSnapshot && this.extensionManager
+          ? await this.extensionManager.beforeSessionRun({
+              session,
+              prompt,
+              existingMessages,
+              isColdStart: !cachedSession,
+              sandboxIsolated: useSandboxIsolation,
+              runtimeConfig,
+              skillPaths,
+              subagentSkillRoots: {
+                builtin: this.getBuiltinSkillsPath(),
+                global: this.getConfiguredGlobalSkillsDir(),
+                project: session.cwd
+                  ? [path.join(session.cwd, '.skills'), path.join(session.cwd, 'skills')]
+                  : [],
+              },
+            })
+          : { promptPrefix: undefined, customTools: [] };
 
       let contextualPrompt = prompt;
       if (!cachedSession) {
@@ -2093,7 +2142,7 @@ This is an isolated sandbox environment. Use ${VIRTUAL_WORKSPACE_PATH} as the ro
 </your_configuration>`;
 
       const coworkAppendPrompt = [
-        'You are an Open Cowork assistant. Be concise, accurate, and tool-capable.',
+        'You are an WorkBoxs assistant. Be concise, accurate, and tool-capable.',
         `CRITICAL BEHAVIORAL RULES:
 1. CHAT FIRST: By default, respond to the user in plain text within the conversation. Do NOT create, write, or edit files unless the user explicitly asks you to (e.g., "create a file", "write this to...", "edit the code", "save as...", mentions a specific file path, or describes code changes they want applied). For questions, summaries, explanations, analysis, and general conversation — always reply directly in chat text.
 2. When a request is actionable, proceed immediately with reasonable assumptions. If you need clarification, ask briefly in plain text.
@@ -2120,7 +2169,8 @@ Tool routing:
       // Create or reuse agent session
       // Bridge MCP tools as customTools for the agent SDK.
       // Re-read every query so newly added/removed MCP servers take effect immediately.
-      const mcpCustomTools = this.mcpManager ? buildMcpCustomTools(this.mcpManager) : [];
+      const mcpCustomTools =
+        !roleSnapshot && this.mcpManager ? buildMcpCustomTools(this.mcpManager) : [];
       const extensionCustomTools = extensionResult.customTools || [];
       const customTools = [...mcpCustomTools, ...extensionCustomTools];
       if (mcpCustomTools.length > 0) {
@@ -2166,7 +2216,9 @@ Tool routing:
       // createAgentSession.tools expects Tool[] (4-param execute). The extra ctx
       // parameter is simply not passed by the session runner — safe to cast.
       const wrappedTools = this.wrapBashToolForSudo(
-        withTimeout,
+        roleSnapshot
+          ? withTimeout.filter((tool) => roleSnapshot.allowedTools?.includes(tool.name))
+          : withTimeout,
         session.id,
         effectiveCwd,
         Boolean(guestSandboxPath)
@@ -2240,13 +2292,18 @@ Tool routing:
           cwd: effectiveCwd,
           additionalSkillPaths: skillPaths,
           appendSystemPrompt: coworkAppendPrompt,
-          extensionFactories: [
-            createCompactionExtensionFactory({
-              customInstructions: sessionCompactInstructions,
-              pruneToolOutputAbove: 500,
-              keepRecentToolResults: 3,
-            }),
-          ],
+          ...(roleSnapshot
+            ? { noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true }
+            : {}),
+          extensionFactories: roleSnapshot
+            ? []
+            : [
+                createCompactionExtensionFactory({
+                  customInstructions: sessionCompactInstructions,
+                  pruneToolOutputAbove: 500,
+                  keepRecentToolResults: 3,
+                }),
+              ],
         });
         await resourceLoader.reload();
 
@@ -2288,7 +2345,7 @@ Tool routing:
           authStorage,
           modelRegistry,
           tools: wrappedTools as unknown as ReturnType<typeof createCodingTools>,
-          ...(guestSandboxPath
+          ...(guestSandboxPath || roleSnapshot
             ? {
                 baseToolsOverride: Object.fromEntries(
                   wrappedTools.map((tool) => [tool.name, tool])
@@ -2308,7 +2365,11 @@ Tool routing:
 
         // Install permission-gating hook via the SDK's tool_call extension event.
         // This must happen once per new session — the hook persists across reuses.
-        this.installPermissionHook(piSession, session.id);
+        this.installPermissionHook(
+          piSession,
+          session.id,
+          roleSnapshot ? new Set(wrappedTools.map((tool) => tool.name)) : undefined
+        );
 
         // Store session for reuse — evict oldest if cache is full
         if (this.piSessions.size >= CoworkAgentRunner.MAX_CACHED_SESSIONS) {

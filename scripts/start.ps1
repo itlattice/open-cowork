@@ -1,8 +1,8 @@
-# Open Cowork - Startup Script
+# WorkBoxs - Startup Script
 # This script starts the application.
 # Environment variables should be set in .env file or system environment.
 
-Write-Host "Starting Open Cowork..." -ForegroundColor Cyan
+Write-Host "Starting WorkBoxs..." -ForegroundColor Cyan
 Write-Host ""
 
 # Check if .env file exists

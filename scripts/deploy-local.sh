@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-APP_NAME="Open Cowork"
+APP_NAME="WorkBoxs"
 APP_PATH="/Applications/${APP_NAME}.app"
 ARTIFACT_NAME="open-cowork-macos"
 

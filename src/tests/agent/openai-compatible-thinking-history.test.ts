@@ -234,7 +234,7 @@ describe('stripThinkingBlocksFromOpenAICompatibleMessages', () => {
   it('leaves top-level reasoning_content in place for DeepSeek V4 tool replay', () => {
     // Current V4 thinking-mode docs: when the request includes tools, omitting
     // reasoning_content 400s. Legacy deepseek-reasoner rejected it on input;
-    // V4 ignores it when tools are absent. Open Cowork always sends tools.
+    // V4 ignores it when tools are absent. WorkBoxs always sends tools.
     const stripped = stripThinkingBlocksFromOpenAICompatibleMessages([
       {
         role: 'assistant',

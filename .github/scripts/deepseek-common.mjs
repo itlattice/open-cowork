@@ -377,7 +377,7 @@ export function assertNonEmptyParsedString(parsed, fieldName = 'body') {
   if (typeof value === 'string' && value.trim()) {
     if (fieldName === 'body') {
       const substantiveText = value
-        .replaceAll('*Open Cowork Bot*', '')
+        .replaceAll('*WorkBoxs Bot*', '')
         .replace(/[\s*#_`>\[\](){}-]/g, '');
       if (
         !substantiveText ||
@@ -454,10 +454,10 @@ export function ensureBotSignature(body) {
   if (!trimmed) {
     throw new Error('Model returned an empty body.');
   }
-  if (trimmed.includes('*Open Cowork Bot*')) {
+  if (trimmed.includes('*WorkBoxs Bot*')) {
     return trimmed;
   }
-  return `${trimmed}\n\n*Open Cowork Bot*`;
+  return `${trimmed}\n\n*WorkBoxs Bot*`;
 }
 
 export function writeTempJson(prefix, value) {

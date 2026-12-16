@@ -1,15 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import {
-  Key,
-  Plug,
-  Server,
-  Cpu,
-  Loader2,
-  Edit3,
-  AlertCircle,
-  CheckCircle,
-  RefreshCw,
-} from 'lucide-react';
+import { useState } from 'react';
+import { Key, Plug, Server, Cpu, Loader2, AlertCircle, CheckCircle, RefreshCw } from 'lucide-react';
 import { useApiConfigState } from '../../hooks/useApiConfigState';
 import { ApiConfigSetManager } from '../ApiConfigSetManager';
 import { CommonProviderSetupsCard, GuidanceInlineHint } from '../ProviderGuidance';
@@ -24,21 +15,20 @@ interface ModelOptionItem {
 
 export function SettingsAPI() {
   const { t } = useTranslation();
+  const [newModel, setNewModel] = useState('');
   const {
     provider,
     customProtocol,
     apiKey,
     baseUrl,
     model,
-    customModel,
-    useCustomModel,
     contextWindow,
     maxTokens,
-    modelInputPlaceholder,
-    modelInputHint,
     presets,
     currentPreset,
     modelOptions,
+    discoveredModelOptions,
+    updateSupportedModels,
     isSaving,
     isLoadingConfig,
     error,
@@ -63,10 +53,8 @@ export function SettingsAPI() {
     setApiKey,
     setBaseUrl,
     setModel,
-    setCustomModel,
     setContextWindow,
     setMaxTokens,
-    toggleCustomModel,
     setEnableThinking,
     applyCommonProviderSetup,
     changeProvider,
@@ -85,7 +73,6 @@ export function SettingsAPI() {
     isDiagnosing,
     handleDiagnose,
     handleDeepDiagnose,
-    shouldShowOllamaManualModelToggle,
   } = useApiConfigState();
 
   if (isLoadingConfig) {
@@ -274,72 +261,81 @@ export function SettingsAPI() {
             <Cpu className="w-4 h-4" />
             {t('api.model')}
           </label>
-          <div className="flex items-center gap-2">
-            {isOllamaMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  void refreshModelOptions();
-                }}
-                disabled={isRefreshingModels}
-                className="flex items-center gap-1 text-xs px-2 py-1 rounded-md transition-colors active:scale-95 bg-surface-hover text-text-secondary hover:bg-surface-active disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3 h-3 ${isRefreshingModels ? 'animate-spin' : ''}`} />
-                {isRefreshingModels ? t('api.refreshingModels') : t('api.refreshModels')}
-              </button>
-            )}
-            {shouldShowOllamaManualModelToggle && (
-              <button
-                type="button"
-                onClick={toggleCustomModel}
-                className={`flex items-center gap-1 text-xs px-2 py-1 rounded-md transition-colors active:scale-95 ${
-                  useCustomModel
-                    ? 'bg-accent-muted text-accent'
-                    : 'border border-border-muted bg-background text-text-secondary hover:bg-surface-hover'
-                }`}
-              >
-                <Edit3 className="w-3 h-3" />
-                {isOllamaMode
-                  ? useCustomModel
-                    ? t('api.useDetectedModels')
-                    : t('api.manualModel')
-                  : useCustomModel
-                    ? t('api.usePreset')
-                    : t('api.custom')}
-              </button>
-            )}
-          </div>
-        </div>
-        {useCustomModel ? (
-          <input
-            id="api-model-input"
-            type="text"
-            value={customModel}
-            onChange={(e) => setCustomModel(e.target.value)}
-            placeholder={modelInputPlaceholder}
-            className="w-full px-4 py-3 rounded-lg bg-background border border-border text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent transition-all"
-          />
-        ) : (
-          <select
-            id="api-model-input"
-            value={modelOptions.length ? model : ''}
-            onChange={(e) => setModel(e.target.value)}
-            className="w-full px-4 py-3 rounded-lg bg-background border border-border text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent transition-all appearance-none cursor-pointer"
+          <button
+            type="button"
+            onClick={() => void refreshModelOptions()}
+            disabled={isRefreshingModels}
+            className="flex items-center gap-1 text-xs px-2 py-1 rounded-md bg-surface-hover text-text-secondary disabled:opacity-50"
           >
-            {modelOptions.length ? (
-              (modelOptions as ModelOptionItem[]).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))
-            ) : (
-              <option value="" disabled>
-                {t('api.noModelsAvailable')}
-              </option>
-            )}
-          </select>
+            <RefreshCw className={`w-3 h-3 ${isRefreshingModels ? 'animate-spin' : ''}`} />
+            {isRefreshingModels ? t('api.refreshingModels') : t('api.refreshModels')}
+          </button>
+        </div>
+        <select
+          id="api-model-input"
+          value={modelOptions.some((item) => item.id === model) ? model : ''}
+          onChange={(e) => setModel(e.target.value)}
+          className="w-full px-4 py-3 rounded-lg bg-background border border-border text-text-primary"
+        >
+          {!modelOptions.some((item) => item.id === model) && (
+            <option value="">{t('api.noModelsAvailable')}</option>
+          )}
+          {(modelOptions as ModelOptionItem[]).map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+        <div className="flex gap-2">
+          <input
+            value={newModel}
+            onChange={(e) => setNewModel(e.target.value)}
+            placeholder={t('api.modelListInput')}
+            className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-background border border-border text-text-primary"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              updateSupportedModels(newModel, true);
+              setNewModel('');
+            }}
+            className="px-3 py-2 rounded-lg bg-surface-hover text-text-primary"
+          >
+            {t('api.modelListAdd')}
+          </button>
+        </div>
+        <div className="space-y-1">
+          {modelOptions.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-center justify-between gap-2 text-sm text-text-secondary"
+            >
+              <span className="break-all">{item.id}</span>
+              <button
+                type="button"
+                onClick={() => updateSupportedModels(item.id, false)}
+                className="text-text-muted hover:text-text-primary"
+              >
+                {t('api.modelListRemove')}
+              </button>
+            </div>
+          ))}
+        </div>
+        {discoveredModelOptions.length > 0 && (
+          <div className="space-y-1 text-sm text-text-secondary">
+            <p>{t('api.discoveredModelList')}</p>
+            {discoveredModelOptions.map((item) => (
+              <label key={item.id} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={modelOptions.some((model) => model.id === item.id)}
+                  onChange={(e) => updateSupportedModels(item.id, e.target.checked)}
+                />
+                <span className="break-all">{item.name}</span>
+              </label>
+            ))}
+          </div>
         )}
-        {useCustomModel && <p className="text-xs text-text-muted">{modelInputHint}</p>}
 
         {/* Context Window & Max Tokens — only for non-registry providers */}
         {(provider === 'ollama' || provider === 'custom') && (

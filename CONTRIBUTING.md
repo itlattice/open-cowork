@@ -1,6 +1,6 @@
-# Contributing to Open Cowork
+# Contributing to WorkBoxs
 
-Thank you for your interest in contributing! Open Cowork is an open-source desktop AI agent app built with Electron, React, and TypeScript. This guide covers everything you need to get started.
+Thank you for your interest in contributing! WorkBoxs is an open-source desktop AI agent app built with Electron, React, and TypeScript. This guide covers everything you need to get started.
 
 ---
 
@@ -117,7 +117,7 @@ Scope is optional but encouraged.
 
 ## Dependency Management
 
-Open Cowork uses **Dependabot** (`.github/dependabot.yml`) to keep dependencies current. To avoid PR pile-up and reduce risk, we follow a tiered strategy:
+WorkBoxs uses **Dependabot** (`.github/dependabot.yml`) to keep dependencies current. To avoid PR pile-up and reduce risk, we follow a tiered strategy:
 
 ### Tiers
 
@@ -159,7 +159,7 @@ Before adding a dependency:
 
 ## Testing
 
-Open Cowork uses **Vitest**.
+WorkBoxs uses **Vitest**.
 
 **File placement**
 
@@ -206,7 +206,7 @@ Translation files live in `src/renderer/i18n/`. Add keys to both `en` and `zh` l
 
 **Bug reports** — use the GitHub issue template and include:
 
-- Open Cowork version
+- WorkBoxs version
 - Operating system (macOS / Windows + version)
 - Steps to reproduce
 - Expected vs. actual behavior

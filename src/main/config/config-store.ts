@@ -62,6 +62,7 @@ export interface ProviderProfile {
   apiKey: string;
   baseUrl?: string;
   model: string;
+  supportedModels?: string[];
   contextWindow?: number;
   maxTokens?: number;
 }
@@ -677,6 +678,18 @@ export class ConfigStore {
       apiKey: typeof profile?.apiKey === 'string' ? profile.apiKey : '',
       baseUrl,
       model,
+      supportedModels: Array.isArray(profile?.supportedModels)
+        ? [
+            ...new Set(
+              profile.supportedModels
+                .filter((value): value is string => typeof value === 'string')
+                .map((value) => value.trim())
+                .filter(Boolean)
+            ),
+          ]
+        : model
+          ? [model]
+          : [],
     };
     // Preserve optional numeric fields so callers don't silently lose user-set values
     assignOptionalPositiveNumber(result, 'contextWindow', profile?.contextWindow);
@@ -1394,7 +1407,10 @@ export class ConfigStore {
       if (updates.profiles) {
         for (const key of PROFILE_KEYS) {
           if (updates.profiles[key]) {
-            nextProfiles[key] = this.normalizeProfile(key, updates.profiles[key]);
+            nextProfiles[key] = this.normalizeProfile(key, {
+              ...nextProfiles[key],
+              ...updates.profiles[key],
+            });
           }
         }
       }

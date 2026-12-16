@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { eventRequiresSessionManager } from '../src/main/client-event-utils';
+import {
+  assertRoleSessionAvailable,
+  eventRequiresSessionManager,
+  filterRoleTools,
+} from '../src/main/client-event-utils';
 import type { ClientEvent } from '../src/renderer/types';
 
 function makeEvent(type: ClientEvent['type']): ClientEvent {
@@ -30,6 +34,26 @@ function makeEvent(type: ClientEvent['type']): ClientEvent {
     }
   }
 }
+
+describe('role session safety', () => {
+  it('rejects agentName rather than starting an unrestricted session', () => {
+    const event = {
+      type: 'session.start',
+      payload: { title: 'x', prompt: 'x', agentName: 'reviewer' },
+    } as ClientEvent;
+    expect(() => assertRoleSessionAvailable(event)).toThrow(/not available/);
+    expect(() => assertRoleSessionAvailable(makeEvent('session.start'))).not.toThrow();
+  });
+
+  it('intersects preset and parent permissions without adding tools', () => {
+    const tools = ['read', 'write', 'bash', 'mcp__server__run'].map((name) => ({ name }));
+    expect(
+      filterRoleTools(tools, ['READ', 'bash'], ['read', 'write']).map((tool) => tool.name)
+    ).toEqual(['read']);
+    expect(filterRoleTools(tools, [], ['read']).length).toBe(0);
+    expect(filterRoleTools(tools, undefined, ['read']).map((tool) => tool.name)).toEqual(['read']);
+  });
+});
 
 describe('eventRequiresSessionManager', () => {
   it('requires a session manager only for session and permission events', () => {

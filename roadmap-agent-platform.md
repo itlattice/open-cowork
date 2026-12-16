@@ -1,6 +1,6 @@
 ## Vision
 
-Open Cowork currently wraps the Claude Agent SDK as a single-session, single-turn desktop chat app. To evolve into a **true agent platform**, we need five foundational capabilities that the app currently lacks or only partially implements.
+WorkBoxs currently wraps the Claude Agent SDK as a single-session, single-turn desktop chat app. To evolve into a **true agent platform**, we need five foundational capabilities that the app currently lacks or only partially implements.
 
 This issue is the master roadmap. Each section includes: current state (what exists today), gap (what's missing), technical approach, and dependencies.
 
@@ -55,7 +55,7 @@ Additionally, `handleClientEvent()` in `index.ts:2662-2807` is already a pure, G
 
 ### Why This is Foundational
 
-- **Enables Claude Code (or any external agent) to drive Open Cowork programmatically** — for testing, validation, and agent-to-agent workflows
+- **Enables Claude Code (or any external agent) to drive WorkBoxs programmatically** — for testing, validation, and agent-to-agent workflows
 - **Unblocks CI-level integration testing** of agent behavior, not just unit tests
 - **Makes every other roadmap item testable** without manual GUI interaction
 
@@ -179,7 +179,7 @@ echo '{"type":"session.start","prompt":"what model are you?"}' | open-cowork --h
 ### Current State
 
 - `createAgentSession()` is called from exactly **one place** (`agent-runner.ts:2244`). No multi-session orchestration.
-- The SDK has a complete subagent extension example (`examples/extensions/subagent/`) supporting single, parallel (max 8, 4 concurrent), and chain modes — but this is a CLI extension, not wired into Open Cowork.
+- The SDK has a complete subagent extension example (`examples/extensions/subagent/`) supporting single, parallel (max 8, 4 concurrent), and chain modes — but this is a CLI extension, not wired into WorkBoxs.
 - The project's `AgentRuntimeExtension` interface supports injecting custom tools via `beforeSessionRun() → { customTools }` — this is the clean integration point.
 - `AgentSession` API supports full programmatic control: `.prompt()`, `.subscribe()`, `.abort()`, `.dispose()`, `.getContextUsage()`.
 
@@ -193,7 +193,7 @@ echo '{"type":"session.start","prompt":"what model are you?"}' | open-cowork --h
 
 **Architecture: in-process sessions (not subprocess)**
 
-The SDK's example spawns a `pi` CLI process, but Open Cowork should use in-process `createAgentSession()` because:
+The SDK's example spawns a `pi` CLI process, but WorkBoxs should use in-process `createAgentSession()` because:
 
 - No dependency on `pi` binary being on PATH
 - Reuses existing `authStorage` / `modelRegistry` already constructed in `agent-runner.ts`

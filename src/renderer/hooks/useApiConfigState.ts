@@ -14,10 +14,7 @@ import type {
   ProviderType,
 } from '../types';
 import { isLoopbackBaseUrl } from '../../shared/network/loopback';
-import {
-  DEFAULT_OLLAMA_BASE_URL,
-  normalizeOllamaBaseUrl,
-} from '../../shared/ollama-base-url';
+import { DEFAULT_OLLAMA_BASE_URL, normalizeOllamaBaseUrl } from '../../shared/ollama-base-url';
 import { API_PROVIDER_PRESETS, getModelInputGuidance } from '../../shared/api-model-presets';
 import {
   COMMON_PROVIDER_SETUPS,
@@ -30,6 +27,28 @@ import {
 } from '../../shared/api-provider-guidance';
 export { getModelInputGuidance } from '../../shared/api-model-presets';
 
+export function isCurrentModelDiscoveryTarget(
+  current: {
+    provider: ProviderType;
+    activeProfileKey: ProviderProfileKey;
+    baseUrl: string;
+    apiKey: string;
+  },
+  requested: {
+    provider: ProviderType;
+    activeProfileKey: ProviderProfileKey;
+    baseUrl: string;
+    apiKey: string;
+  }
+): boolean {
+  return (
+    current.provider === requested.provider &&
+    current.activeProfileKey === requested.activeProfileKey &&
+    current.baseUrl === requested.baseUrl &&
+    current.apiKey === requested.apiKey
+  );
+}
+
 interface UseApiConfigStateOptions {
   enabled?: boolean;
   initialConfig?: AppConfig | null;
@@ -37,6 +56,7 @@ interface UseApiConfigStateOptions {
 }
 
 interface UIProviderProfile {
+  supportedModels: string[];
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -194,9 +214,10 @@ function defaultProfileForKey(
   const preset = modelPresetForProfile(profileKey, presets);
   const prefersCustomInput = profileKey.startsWith('custom:');
   return {
+    supportedModels: profileKey === 'ollama' ? [] : preset.models.map((item) => item.id),
     apiKey: '',
     baseUrl: preset.baseUrl,
-    model: profileKey === 'ollama' ? '' : (preset.models[0]?.id || ''),
+    model: profileKey === 'ollama' ? '' : preset.models[0]?.id || '',
     customModel: '',
     useCustomModel: prefersCustomInput,
     contextWindow: '',
@@ -246,7 +267,7 @@ function normalizeProfile(
     return fallback;
   }
 
-  if (isPristineCustomProfile(profileKey, profile, fallback)) {
+  if (isPristineCustomProfile(profileKey, profile, fallback) && !profile.supportedModels) {
     return {
       ...fallback,
       apiKey: '',
@@ -258,19 +279,17 @@ function normalizeProfile(
     };
   }
 
-  const modelValue = profile?.model?.trim() || fallback.model;
+  const modelValue = profile?.model?.trim() || '';
   const rawBaseUrl = profile?.baseUrl?.trim() || fallback.baseUrl;
-  const hasPresetModel = modelPresetForProfile(profileKey, presets).models.some(
-    (item) => item.id === modelValue
-  );
   return {
+    supportedModels:
+      profile.supportedModels ?? (profile.model?.trim() ? [profile.model.trim()] : []),
     apiKey: profile?.apiKey || '',
-    baseUrl: profileKey === 'ollama'
-      ? (normalizeOllamaBaseUrl(rawBaseUrl) || fallback.baseUrl)
-      : rawBaseUrl,
-    model: hasPresetModel ? modelValue : fallback.model,
-    customModel: hasPresetModel ? '' : modelValue,
-    useCustomModel: !hasPresetModel,
+    baseUrl:
+      profileKey === 'ollama' ? normalizeOllamaBaseUrl(rawBaseUrl) || fallback.baseUrl : rawBaseUrl,
+    model: modelValue,
+    customModel: '',
+    useCustomModel: false,
     contextWindow: profile?.contextWindow ? String(profile.contextWindow) : '',
     maxTokens: profile?.maxTokens ? String(profile.maxTokens) : '',
   };
@@ -346,6 +365,7 @@ function toPersistedProfiles(
       ? profile.customModel.trim() || profile.model
       : profile.model;
     persisted[key] = {
+      supportedModels: profile.supportedModels,
       apiKey: profile.apiKey,
       baseUrl: profile.baseUrl.trim() || undefined,
       model: finalModel,
@@ -370,6 +390,7 @@ export function buildApiConfigDraftSignature(
       apiKey: persisted[key]?.apiKey || '',
       baseUrl: persisted[key]?.baseUrl || '',
       model: persisted[key]?.model || '',
+      supportedModels: persisted[key]?.supportedModels || [],
     })),
   });
 }
@@ -408,6 +429,7 @@ export function buildApiConfigSets(
       for (const key of PROFILE_KEYS) {
         const uiProfile = normalizeProfile(key, set.profiles?.[key], presets);
         normalizedProfiles[key] = {
+          supportedModels: uiProfile.supportedModels,
           apiKey: uiProfile.apiKey,
           baseUrl: uiProfile.baseUrl,
           model: uiProfile.useCustomModel
@@ -423,6 +445,7 @@ export function buildApiConfigSets(
           presets
         );
         normalizedProfiles.ollama = {
+          supportedModels: ollamaProfile.supportedModels,
           apiKey: ollamaProfile.apiKey,
           baseUrl: ollamaProfile.baseUrl,
           model: ollamaProfile.useCustomModel
@@ -536,20 +559,6 @@ function providerTabLabel(
     return t('api.custom');
   }
   return presets[provider]?.name || provider;
-}
-
-function buildSetupModelState(
-  setup: CommonProviderSetup,
-  profileKey: ProviderProfileKey,
-  presets: ProviderPresets
-): Pick<UIProviderProfile, 'model' | 'customModel' | 'useCustomModel'> {
-  const preset = modelPresetForProfile(profileKey, presets);
-  const hasPresetModel = preset.models.some((item) => item.id === setup.exampleModel);
-  return {
-    model: hasPresetModel ? setup.exampleModel : preset.models[0]?.id || setup.exampleModel,
-    customModel: hasPresetModel ? '' : setup.exampleModel,
-    useCustomModel: !hasPresetModel,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -726,7 +735,10 @@ function apiConfigReducer(state: ApiConfigState, action: ApiConfigAction): ApiCo
     case 'CLEAR_DISCOVERED_MODELS':
       return {
         ...state,
-        discoveredModels: clearDiscoveredModelsForProfile(state.discoveredModels, action.profileKey),
+        discoveredModels: clearDiscoveredModelsForProfile(
+          state.discoveredModels,
+          action.profileKey
+        ),
       };
 
     case 'DELETE_DISCOVERED_MODELS': {
@@ -824,34 +836,38 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
         ? 'gemini'
         : 'anthropic';
 
-  const [state, dispatch] = useReducer(apiConfigReducer, undefined, (): ApiConfigState => ({
-    presets: FALLBACK_PROVIDER_PRESETS,
-    profiles: initialBootstrap.snapshot.profiles,
-    activeProfileKey: initialBootstrap.snapshot.activeProfileKey,
-    configSets: initialBootstrap.configSets,
-    activeConfigSetId: initialBootstrap.activeConfigSetId,
-    pendingConfigSetAction: null,
-    isMutatingConfigSet: false,
-    lastCustomProtocol: initialLastCustomProtocol,
-    enableThinking: Boolean(initialConfig?.enableThinking),
-    discoveredModels: {},
-    isLoadingConfig: true,
-    savedDraftSignature: '',
-    isSaving: false,
-    isTesting: false,
-    isRefreshingModels: false,
-    isDiscoveringLocalOllama: false,
-    errorText: '',
-    errorKey: null,
-    errorValues: undefined,
-    successText: '',
-    successKey: null,
-    successValues: undefined,
-    lastSaveCompletedAt: 0,
-    testResult: null,
-    diagnosticResult: null,
-    isDiagnosing: false,
-  }));
+  const [state, dispatch] = useReducer(
+    apiConfigReducer,
+    undefined,
+    (): ApiConfigState => ({
+      presets: FALLBACK_PROVIDER_PRESETS,
+      profiles: initialBootstrap.snapshot.profiles,
+      activeProfileKey: initialBootstrap.snapshot.activeProfileKey,
+      configSets: initialBootstrap.configSets,
+      activeConfigSetId: initialBootstrap.activeConfigSetId,
+      pendingConfigSetAction: null,
+      isMutatingConfigSet: false,
+      lastCustomProtocol: initialLastCustomProtocol,
+      enableThinking: Boolean(initialConfig?.enableThinking),
+      discoveredModels: {},
+      isLoadingConfig: true,
+      savedDraftSignature: '',
+      isSaving: false,
+      isTesting: false,
+      isRefreshingModels: false,
+      isDiscoveringLocalOllama: false,
+      errorText: '',
+      errorKey: null,
+      errorValues: undefined,
+      successText: '',
+      successKey: null,
+      successValues: undefined,
+      lastSaveCompletedAt: 0,
+      testResult: null,
+      diagnosticResult: null,
+      isDiagnosing: false,
+    })
+  );
 
   // Destructure state for convenience — avoids `state.X` in every expression
   const {
@@ -887,10 +903,12 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
   const latestOllamaTargetRef = useRef<{
     activeProfileKey: ProviderProfileKey;
     baseUrl: string;
+    apiKey: string;
     provider: ProviderType;
   }>({
     activeProfileKey,
     baseUrl: '',
+    apiKey: '',
     provider: 'openrouter',
   });
   const ollamaDiscoverRequestIdRef = useRef(0);
@@ -929,13 +947,7 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
     profiles[activeProfileKey] || defaultProfileForKey(activeProfileKey, presets);
   const modelPreset = modelPresetForProfile(activeProfileKey, presets);
   const currentPreset = modelPreset;
-  const hasDiscoveredOllamaModels =
-    provider === 'ollama' && Object.prototype.hasOwnProperty.call(discoveredModels, activeProfileKey);
-  const modelOptions = provider === 'ollama'
-    ? (discoveredModels[activeProfileKey] || [])
-    : hasDiscoveredOllamaModels
-      ? (discoveredModels[activeProfileKey] || [])
-      : modelPreset.models;
+  const modelOptions = currentProfile.supportedModels.map((id) => ({ id, name: id }));
   const modelInputGuidance = getModelInputGuidance(provider, customProtocol);
 
   const currentConfigSet = useMemo(
@@ -956,10 +968,7 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
   const customModel = currentProfile.customModel;
   const useCustomModel = currentProfile.useCustomModel;
   const shouldShowOllamaManualModelToggle =
-    provider !== 'ollama'
-      || useCustomModel
-      || Boolean(error)
-      || modelOptions.length === 0;
+    provider !== 'ollama' || useCustomModel || Boolean(error) || modelOptions.length === 0;
   const contextWindow = currentProfile.contextWindow;
   const maxTokens = currentProfile.maxTokens;
   const detectedProviderSetup = useMemo(
@@ -1157,6 +1166,7 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
       applyLoadedState(config, loadedPresets);
       setAppConfig(config);
       setIsConfigured(Boolean(config.isConfigured));
+      if (isElectron) window.electronAPI.send({ type: 'session.list', payload: {} });
     },
     [applyLoadedState, setAppConfig, setIsConfigured]
   );
@@ -1181,7 +1191,10 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
 
   const changeProtocol = useCallback((newProtocol: CustomProtocolType) => {
     dispatch({ type: 'SET_LAST_CUSTOM_PROTOCOL', payload: newProtocol });
-    dispatch({ type: 'SET_ACTIVE_PROFILE_KEY', payload: profileKeyFromProvider('custom', newProtocol) });
+    dispatch({
+      type: 'SET_ACTIVE_PROFILE_KEY',
+      payload: profileKeyFromProvider('custom', newProtocol),
+    });
   }, []);
 
   const setApiKey = useCallback(
@@ -1212,6 +1225,27 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
     [updateActiveProfile]
   );
 
+  const updateSupportedModels = useCallback(
+    (value: string, selected: boolean) => {
+      const id = value.trim();
+      if (!id) return;
+      updateActiveProfile((prev) => {
+        const supportedModels = selected
+          ? [...new Set([...prev.supportedModels, id])]
+          : prev.supportedModels.filter((item) => item !== id);
+        const current = prev.useCustomModel ? prev.customModel.trim() : prev.model;
+        return {
+          ...prev,
+          supportedModels,
+          model: supportedModels.includes(current) ? current : supportedModels[0] || '',
+          customModel: '',
+          useCustomModel: false,
+        };
+      });
+    },
+    [updateActiveProfile]
+  );
+
   const setContextWindow = useCallback(
     (value: string) => {
       updateActiveProfile((prev) => ({ ...prev, contextWindow: value }));
@@ -1235,7 +1269,6 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
 
       const nextProvider = setup.applyProvider;
       const nextProfileKey = profileKeyFromProvider(nextProvider, setup.recommendedProtocol);
-      const nextModelState = buildSetupModelState(setup, nextProfileKey, presets);
 
       if (nextProvider === 'custom') {
         dispatch({ type: 'SET_LAST_CUSTOM_PROTOCOL', payload: setup.recommendedProtocol });
@@ -1247,7 +1280,10 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
         updater: (current) => ({
           ...current,
           baseUrl: setup.recommendedBaseUrl,
-          ...nextModelState,
+          supportedModels: [...new Set([...current.supportedModels, setup.exampleModel])],
+          model: setup.exampleModel,
+          customModel: '',
+          useCustomModel: false,
         }),
       });
       dispatch({ type: 'SET_ACTIVE_PROFILE_KEY', payload: nextProfileKey });
@@ -1331,37 +1367,14 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
     latestOllamaTargetRef.current = {
       activeProfileKey,
       baseUrl: baseUrl.trim(),
+      apiKey: apiKey.trim(),
       provider,
     };
-  }, [activeProfileKey, baseUrl, provider]);
+  }, [activeProfileKey, apiKey, baseUrl, provider]);
 
   useEffect(() => {
-    if (provider !== 'ollama') {
-      return;
-    }
-    // Drop stale discovered model list when baseUrl changes
     dispatch({ type: 'DELETE_DISCOVERED_MODELS', profileKey: activeProfileKey });
-
-    // If the current model came from discovered models and is not in presets,
-    // reset to an endpoint-selected model once discovery runs again.
-    const preset = modelPresetForProfile(activeProfileKey, presets);
-    dispatch({
-      type: 'UPDATE_PROFILE_FN',
-      profileKey: activeProfileKey,
-      updater: (current) => {
-        if (current && !current.useCustomModel && current.model) {
-          const inPreset = preset.models.some((m) => m.id === current.model);
-          if (!inPreset) {
-            return {
-              ...current,
-              model: provider === 'ollama' ? '' : (preset.models[0]?.id || ''),
-            };
-          }
-        }
-        return current;
-      },
-    });
-  }, [activeProfileKey, baseUrl, provider, presets]);
+  }, [activeProfileKey, apiKey, baseUrl, provider]);
 
   const handleTest = useCallback(async () => {
     if (requiresApiKey && !apiKey.trim()) {
@@ -1430,64 +1443,68 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
     showSuccessKey,
   ]);
 
-  const handleDiagnose = useCallback(async (verificationLevel: 'fast' | 'deep' = 'fast') => {
-    if (requiresApiKey && !apiKey.trim()) {
-      showErrorKey('api.testError.missing_key');
-      return;
-    }
+  const handleDiagnose = useCallback(
+    async (verificationLevel: 'fast' | 'deep' = 'fast') => {
+      if (requiresApiKey && !apiKey.trim()) {
+        showErrorKey('api.testError.missing_key');
+        return;
+      }
 
-    clearError();
-    dispatch({ type: 'SET_IS_DIAGNOSING', payload: true });
-    dispatch({ type: 'SET_DIAGNOSTIC_RESULT', payload: null });
-    dispatch({ type: 'SET_TEST_RESULT', payload: null });
-    try {
-      const resolvedBaseUrl =
-        provider === 'custom' || provider === 'ollama'
-          ? baseUrl.trim()
-          : (baseUrl.trim() || currentPreset.baseUrl || '').trim();
+      clearError();
+      dispatch({ type: 'SET_IS_DIAGNOSING', payload: true });
+      dispatch({ type: 'SET_DIAGNOSTIC_RESULT', payload: null });
+      dispatch({ type: 'SET_TEST_RESULT', payload: null });
+      try {
+        const resolvedBaseUrl =
+          provider === 'custom' || provider === 'ollama'
+            ? baseUrl.trim()
+            : (baseUrl.trim() || currentPreset.baseUrl || '').trim();
 
-      const finalModel = useCustomModel ? customModel.trim() : model;
+        const finalModel = useCustomModel ? customModel.trim() : model;
 
-      const result = await window.electronAPI.config.diagnose({
-        provider,
-        apiKey: apiKey.trim(),
-        baseUrl: resolvedBaseUrl || undefined,
-        customProtocol,
-        model: finalModel || undefined,
-        verificationLevel,
-      });
-      dispatch({ type: 'SET_DIAGNOSTIC_RESULT', payload: result });
-    } catch (err) {
-      showErrorText((err as Error).message || 'Diagnosis failed');
-    } finally {
-      dispatch({ type: 'SET_IS_DIAGNOSING', payload: false });
-    }
-  }, [
-    requiresApiKey,
-    apiKey,
-    baseUrl,
-    provider,
-    customProtocol,
-    model,
-    customModel,
-    useCustomModel,
-    currentPreset.baseUrl,
-    clearError,
-    showErrorKey,
-    showErrorText,
-  ]);
+        const result = await window.electronAPI.config.diagnose({
+          provider,
+          apiKey: apiKey.trim(),
+          baseUrl: resolvedBaseUrl || undefined,
+          customProtocol,
+          model: finalModel || undefined,
+          verificationLevel,
+        });
+        dispatch({ type: 'SET_DIAGNOSTIC_RESULT', payload: result });
+      } catch (err) {
+        showErrorText((err as Error).message || 'Diagnosis failed');
+      } finally {
+        dispatch({ type: 'SET_IS_DIAGNOSING', payload: false });
+      }
+    },
+    [
+      requiresApiKey,
+      apiKey,
+      baseUrl,
+      provider,
+      customProtocol,
+      model,
+      customModel,
+      useCustomModel,
+      currentPreset.baseUrl,
+      clearError,
+      showErrorKey,
+      showErrorText,
+    ]
+  );
 
   const handleDeepDiagnose = useCallback(async () => {
     await handleDiagnose('deep');
   }, [handleDiagnose]);
 
   const refreshModelOptions = useCallback(async () => {
-    if (!isElectron || provider !== 'ollama') {
+    if (!isElectron) {
       return [];
     }
 
     const requestedProfileKey = activeProfileKey;
     const requestedBaseUrl = baseUrl.trim();
+    const requestedApiKey = apiKey.trim();
     const requestId = ++ollamaRefreshRequestIdRef.current;
 
     dispatch({ type: 'SET_IS_REFRESHING_MODELS', payload: true });
@@ -1495,49 +1512,36 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
     try {
       const models = await window.electronAPI.config.listModels({
         provider,
-        apiKey: apiKey.trim(),
+        customProtocol,
+        apiKey: requestedApiKey,
         baseUrl: requestedBaseUrl || undefined,
       });
 
       const latestTarget = latestOllamaTargetRef.current;
       if (
-        requestId !== ollamaRefreshRequestIdRef.current
-        || latestTarget.provider !== 'ollama'
-        || latestTarget.activeProfileKey !== requestedProfileKey
-        || latestTarget.baseUrl !== requestedBaseUrl
+        requestId !== ollamaRefreshRequestIdRef.current ||
+        !isCurrentModelDiscoveryTarget(latestTarget, {
+          provider,
+          activeProfileKey: requestedProfileKey,
+          baseUrl: requestedBaseUrl,
+          apiKey: requestedApiKey,
+        })
       ) {
         return models;
       }
 
       dispatch({ type: 'SET_DISCOVERED_MODELS', profileKey: requestedProfileKey, models });
-
-      dispatch({
-        type: 'UPDATE_PROFILE_FN',
-        profileKey: requestedProfileKey,
-        updater: (current) => {
-          const explicitManualModel = current.useCustomModel ? current.customModel.trim() : '';
-          const currentModel = explicitManualModel || current.model.trim();
-          const hasDiscoveredMatch = models.some((item) => item.id === currentModel);
-          const shouldAutoSelectModel =
-            Boolean(models[0]?.id) &&
-            !explicitManualModel &&
-            (!currentModel || !hasDiscoveredMatch);
-
-          return {
-            ...current,
-            model: shouldAutoSelectModel ? models[0]!.id : current.model,
-            useCustomModel: shouldAutoSelectModel ? false : current.useCustomModel,
-          };
-        },
-      });
       return models;
     } catch (refreshError) {
       const latestTarget = latestOllamaTargetRef.current;
       if (
-        requestId !== ollamaRefreshRequestIdRef.current
-        || latestTarget.provider !== 'ollama'
-        || latestTarget.activeProfileKey !== requestedProfileKey
-        || latestTarget.baseUrl !== requestedBaseUrl
+        requestId !== ollamaRefreshRequestIdRef.current ||
+        !isCurrentModelDiscoveryTarget(latestTarget, {
+          provider,
+          activeProfileKey: requestedProfileKey,
+          baseUrl: requestedBaseUrl,
+          apiKey: requestedApiKey,
+        })
       ) {
         return [];
       }
@@ -1557,6 +1561,7 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
     activeProfileKey,
     apiKey,
     baseUrl,
+    customProtocol,
     presets,
     provider,
     clearError,
@@ -1569,7 +1574,7 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
       targetProfileKey: ProviderProfileKey,
       discoveredBaseUrl: string,
       models: ProviderModelInfo[],
-      options?: { autoSelectModelId?: string }
+      _options?: { autoSelectModelId?: string }
     ) => {
       const normalizedBaseUrl =
         normalizeOllamaBaseUrl(discoveredBaseUrl) || DEFAULT_OLLAMA_BASE_URL;
@@ -1577,23 +1582,7 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
       dispatch({
         type: 'UPDATE_PROFILE_FN',
         profileKey: targetProfileKey,
-        updater: (current) => {
-          const autoSelectModelId = options?.autoSelectModelId?.trim() || '';
-          const explicitManualModel = current.useCustomModel ? current.customModel.trim() : '';
-          const currentModel = explicitManualModel || current.model.trim();
-          const hasDiscoveredMatch = models.some((item) => item.id === currentModel);
-          const shouldAutoSelectModel =
-            Boolean(autoSelectModelId) &&
-            !explicitManualModel &&
-            (!currentModel || !hasDiscoveredMatch);
-
-          return {
-            ...current,
-            baseUrl: normalizedBaseUrl,
-            model: shouldAutoSelectModel ? autoSelectModelId : current.model,
-            useCustomModel: shouldAutoSelectModel ? false : current.useCustomModel,
-          };
-        },
+        updater: (current) => ({ ...current, baseUrl: normalizedBaseUrl }),
       });
 
       dispatch({ type: 'SET_DISCOVERED_MODELS', profileKey: targetProfileKey, models });
@@ -1622,10 +1611,10 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
         });
         const latestTarget = latestOllamaTargetRef.current;
         if (
-          requestId !== ollamaDiscoverRequestIdRef.current
-          || latestTarget.provider !== 'ollama'
-          || latestTarget.activeProfileKey !== requestedProfileKey
-          || latestTarget.baseUrl !== requestedBaseUrl
+          requestId !== ollamaDiscoverRequestIdRef.current ||
+          latestTarget.provider !== 'ollama' ||
+          latestTarget.activeProfileKey !== requestedProfileKey ||
+          latestTarget.baseUrl !== requestedBaseUrl
         ) {
           return result;
         }
@@ -1656,10 +1645,10 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
       } catch (discoveryError) {
         const latestTarget = latestOllamaTargetRef.current;
         if (
-          requestId !== ollamaDiscoverRequestIdRef.current
-          || latestTarget.provider !== 'ollama'
-          || latestTarget.activeProfileKey !== requestedProfileKey
-          || latestTarget.baseUrl !== requestedBaseUrl
+          requestId !== ollamaDiscoverRequestIdRef.current ||
+          latestTarget.provider !== 'ollama' ||
+          latestTarget.activeProfileKey !== requestedProfileKey ||
+          latestTarget.baseUrl !== requestedBaseUrl
         ) {
           return null;
         }
@@ -1713,7 +1702,7 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
       }
 
       const finalModel = useCustomModel ? customModel.trim() : model;
-      if (!finalModel) {
+      if (!finalModel || !profiles[activeProfileKey].supportedModels.includes(finalModel)) {
         showErrorKey('api.selectModelRequired');
         return false;
       }
@@ -2047,6 +2036,8 @@ export function useApiConfigState(options: UseApiConfigStateOptions = {}) {
     provider,
     customProtocol,
     modelOptions,
+    discoveredModelOptions: discoveredModels[activeProfileKey] || [],
+    updateSupportedModels,
     currentPreset,
     apiKey,
     baseUrl,

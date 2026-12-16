@@ -1,4 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 // Mock configStore so the error-path test can force a deterministic model
 // resolution failure instead of depending on whatever auth/config happens to
@@ -21,6 +24,7 @@ vi.mock('../../main/config/config-store', () => ({
 }));
 
 import { SubagentExtension } from '../../main/agent/subagent-extension';
+import { DEFAULT_SUBAGENT_CONFIG, normalizeSubagentConfig } from '../../shared/subagent-config';
 import * as logger from '../../main/utils/logger';
 
 type ToolExecuteFn = (id: string, params: unknown) => Promise<unknown>;
@@ -39,6 +43,21 @@ describe('SubagentExtension', () => {
   beforeEach(() => {
     mockGetAll.mockReturnValue({
       provider: 'custom',
+      activeProfileKey: 'custom',
+      profiles: {
+        custom: {
+          supportedModels: [
+            'parent-model',
+            'child-model',
+            'role-model',
+            'explicit-model',
+            'default-child',
+            'override-model',
+            'anthropic/claude-sonnet-4-6',
+            'claude-sonnet-4-6',
+          ],
+        },
+      },
       customProtocol: 'openai',
       model: 'parent-model',
       apiKey: 'fixture-key',
@@ -55,6 +74,112 @@ describe('SubagentExtension', () => {
     expect(result.customTools).toHaveLength(1);
     expect(result.customTools![0].name).toBe('spawn_subagent');
     expect(result.customTools![0].description).toContain('child agent');
+  });
+
+  it('loads only explicitly selected skills into the child', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'subagent-skills-'));
+    try {
+      for (const name of ['chosen', 'other']) {
+        fs.mkdirSync(path.join(root, name));
+        fs.writeFileSync(
+          path.join(root, name, 'SKILL.md'),
+          `---\nname: ${name}\ndescription: test skill\n---\nInstructions`
+        );
+      }
+      mockGetAll.mockReturnValue({
+        ...mockGetAll(),
+        subagent: {
+          model: '',
+          defaultAgent: 'role',
+          maxConcurrent: 3,
+          presets: [
+            { name: 'role', description: '', prompt: 'test', model: '', skills: ['global-chosen'] },
+          ],
+        },
+      });
+      const extension = new SubagentExtension(() => null, noopSend, noopPermission, noopSignal);
+      const result = await extension.beforeSessionRun({
+        ...mockContext,
+        subagentSkillRoots: { builtin: '', global: root, project: [] },
+      } as never);
+      await (result.customTools![0].execute as unknown as ToolExecuteFn)('child', {
+        task: 'inspect',
+      });
+      const loader = mockCreateAgentSession.mock.calls[0][0].resourceLoader;
+      expect(loader.getSkills().skills.map((skill: { name: string }) => skill.name)).toEqual([
+        'chosen',
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not load a same-directory skill from an unselected source', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'subagent-sources-'));
+    try {
+      for (const source of ['builtin', 'global']) {
+        fs.mkdirSync(path.join(root, source, 'same'), { recursive: true });
+        fs.writeFileSync(
+          path.join(root, source, 'same', 'SKILL.md'),
+          `---\nname: same\ndescription: ${source} skill\n---\n${source}`
+        );
+      }
+      mockGetAll.mockReturnValue({
+        ...mockGetAll(),
+        subagent: {
+          model: '',
+          defaultAgent: 'role',
+          maxConcurrent: 3,
+          presets: [
+            { name: 'role', description: '', prompt: 'test', model: '', skills: ['builtin-same'] },
+          ],
+        },
+      });
+      const extension = new SubagentExtension(() => null, noopSend, noopPermission, noopSignal);
+      const result = await extension.beforeSessionRun({
+        ...mockContext,
+        subagentSkillRoots: {
+          builtin: path.join(root, 'builtin'),
+          global: path.join(root, 'global'),
+          project: [],
+        },
+      } as never);
+      await (result.customTools![0].execute as unknown as ToolExecuteFn)('child', {
+        task: 'inspect',
+      });
+      const loaded = mockCreateAgentSession.mock.calls[0][0].resourceLoader.getSkills().skills;
+      expect(loaded).toHaveLength(1);
+      expect(loaded[0].filePath).toBe(path.join(root, 'builtin', 'same', 'SKILL.md'));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects unsupported preset and explicit child models', async () => {
+    mockGetAll.mockReturnValue({
+      ...mockGetAll(),
+      subagent: {
+        model: '',
+        defaultAgent: 'role',
+        maxConcurrent: 3,
+        presets: [{ name: 'role', description: '', prompt: 'test', model: 'not-allowed' }],
+      },
+    });
+    const extension = new SubagentExtension(() => null, noopSend, noopPermission, noopSignal);
+    const result = await extension.beforeSessionRun(mockContext as never);
+    const execute = result.customTools![0].execute as unknown as ToolExecuteFn;
+    expect(JSON.stringify(await execute('preset', { task: 'test' }))).toContain('supported models');
+    expect(
+      JSON.stringify(await execute('override', { task: 'test', model: 'also-not-allowed' }))
+    ).toContain('supported models');
+    expect(mockCreateAgentSession).not.toHaveBeenCalled();
+  });
+
+  it('normalizes legacy and explicit skill selections', () => {
+    const config = structuredClone(DEFAULT_SUBAGENT_CONFIG);
+    config.presets[0].skills = [' global-demo ', 'global-demo'];
+    expect(normalizeSubagentConfig(config).presets[0].skills).toEqual(['global-demo']);
+    expect(normalizeSubagentConfig(config).presets[1].skills).toEqual([]);
   });
 
   it('has correct extension name', () => {
@@ -242,6 +367,8 @@ describe('SubagentExtension', () => {
 
     it('returns a structured error when session creation fails', async () => {
       mockGetAll.mockReturnValue({
+        ...mockGetAll(),
+        profiles: { custom: { supportedModels: ['nonexistent-provider/fake-model-xyz'] } },
         model: 'nonexistent-provider/fake-model-xyz',
         provider: 'nonexistent-provider',
       });
@@ -271,6 +398,8 @@ describe('SubagentExtension', () => {
 
     it('emits subagent.progress started event on execution', async () => {
       mockGetAll.mockReturnValue({
+        ...mockGetAll(),
+        profiles: { custom: { supportedModels: ['nonexistent-provider/fake-model-xyz'] } },
         model: 'nonexistent-provider/fake-model-xyz',
         provider: 'nonexistent-provider',
       });
@@ -298,6 +427,8 @@ describe('SubagentExtension', () => {
 
     it('emits failed when child session creation fails', async () => {
       mockGetAll.mockReturnValue({
+        ...mockGetAll(),
+        profiles: { custom: { supportedModels: ['nonexistent-provider/fake-model-xyz'] } },
         model: 'nonexistent-provider/fake-model-xyz',
         provider: 'nonexistent-provider',
       });
@@ -325,6 +456,8 @@ describe('SubagentExtension', () => {
 
     it('releases the concurrency slot even on failure', async () => {
       mockGetAll.mockReturnValue({
+        ...mockGetAll(),
+        profiles: { custom: { supportedModels: ['nonexistent-provider/fake-model-xyz'] } },
         model: 'nonexistent-provider/fake-model-xyz',
         provider: 'nonexistent-provider',
       });

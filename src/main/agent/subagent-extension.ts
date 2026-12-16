@@ -1,4 +1,6 @@
 import { Type } from '@sinclair/typebox';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   createAgentSession,
   SessionManager as PiSessionManager,
@@ -14,7 +16,7 @@ import type {
   BeforeSessionRunContext,
   AgentRuntimeCustomTool,
 } from '../extensions/agent-runtime-extension';
-import { getSharedAuthStorage, ModelRegistry } from './shared-auth';
+import { createRunAuthStorage, ModelRegistry } from './shared-auth';
 import { MCPManager } from '../mcp/mcp-manager';
 import { configStore } from '../config/config-store';
 import { log, logError } from '../utils/logger';
@@ -104,9 +106,10 @@ function createSpawnSubagentTool(
   getParentAbortSignal: () => AbortSignal | null,
   activeSubagents: Map<string, Set<string>>,
   cwd: string,
-  sandboxIsolated: boolean
+  sandboxIsolated: boolean,
+  config: ReturnType<typeof configStore.getAll>,
+  skillRoots: BeforeSessionRunContext['subagentSkillRoots']
 ): AgentRuntimeCustomTool {
-  const config = configStore.getAll();
   const settings = config.subagentConfigError
     ? undefined
     : normalizeSubagentConfig(config.subagent);
@@ -178,7 +181,6 @@ function createSpawnSubagentTool(
       }
 
       // Concurrency guard
-      const config = configStore.getAll();
       if (sandboxIsolated || config.subagentConfigError) {
         if (config.subagentConfigError) {
           logError(
@@ -243,10 +245,16 @@ function createSpawnSubagentTool(
       );
 
       try {
-        const authStorage = getSharedAuthStorage();
+        const authStorage = createRunAuthStorage();
         const modelRegistry = new ModelRegistry(authStorage);
 
         const selectedModel = model?.trim() || preset?.model || childConfig.model || config.model;
+        const supportedModels = config.profiles?.[config.activeProfileKey]?.supportedModels ?? [];
+        if (!supportedModels.includes(selectedModel)) {
+          throw new Error(
+            `Child model is not in the active profile's supported models: ${selectedModel}`
+          );
+        }
         const configProtocol = resolvePiRouteProtocol(config.provider, config.customProtocol);
         const registryProvider = configProtocol === 'gemini' ? 'google' : configProtocol;
         const acceptsVendorIds =
@@ -371,6 +379,21 @@ function createSpawnSubagentTool(
           cwd,
           appendSystemPrompt: childSystemPrompt,
           noExtensions: true,
+          noSkills: true,
+          additionalSkillPaths: (preset?.skills ?? []).flatMap((id) => {
+            const match = /^(builtin|global|project)-(.+)$/.exec(id);
+            if (!match || !skillRoots) return [];
+            const [, source, directory] = match;
+            if (directory === '.' || directory === '..' || /[\\/]/.test(directory)) return [];
+            const roots =
+              source === 'project'
+                ? skillRoots.project
+                : [skillRoots[source as 'builtin' | 'global']];
+            return roots.filter(Boolean).flatMap((root) => {
+              const candidate = path.join(root, directory, 'SKILL.md');
+              return fs.existsSync(candidate) ? [candidate] : [];
+            });
+          }),
           extensionFactories: requestPermission
             ? [
                 (pi) => {
@@ -573,6 +596,7 @@ export class SubagentExtension implements AgentRuntimeExtension {
   ) {}
 
   async beforeSessionRun(context: BeforeSessionRunContext): Promise<BeforeSessionRunResult> {
+    const config = context.runtimeConfig ?? configStore.getAll();
     return {
       customTools: [
         createSpawnSubagentTool(
@@ -582,8 +606,10 @@ export class SubagentExtension implements AgentRuntimeExtension {
           this.requestPermission,
           this.getParentAbortSignal,
           this.activeSubagents,
-          context.session.cwd || configStore.getAll()?.defaultWorkdir || process.cwd(),
-          context.sandboxIsolated ?? false
+          context.session.cwd || config.defaultWorkdir || process.cwd(),
+          context.sandboxIsolated ?? false,
+          config,
+          context.subagentSkillRoots
         ),
       ],
     };

@@ -440,7 +440,7 @@ function normalizeEntries(
 
 /**
  * Normalize a full `mcp-config.json` document, a `servers` array, or a Claude
- * Desktop `{ mcpServers: { ... } }` map into Open Cowork server configs.
+ * Desktop `{ mcpServers: { ... } }` map into WorkBoxs server configs.
  *
  * The result is only an in-memory view. Callers must not write it back over
  * the original document.

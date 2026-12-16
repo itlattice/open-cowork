@@ -8,7 +8,6 @@ import {
   useActiveTurn,
   usePendingTurns,
   useActiveExecutionClock,
-  useAppConfig,
 } from '../store/selectors';
 import { useAppStore } from '../store';
 import { useIPC } from '../hooks/useIPC';
@@ -16,9 +15,10 @@ import { useSessionInputDraft } from '../hooks/useSessionInputDraft';
 import { MessageCard } from './MessageCard';
 import { SubagentTracker } from './SubagentTracker';
 import { ContextUsageBar } from './ContextUsageBar';
-import type { Message, ContentBlock } from '../types';
+import type { Message, ContentBlock, ApiConfigSet } from '../types';
 import { Send, Square, Plus, Loader2, Plug, X, Clock } from 'lucide-react';
 import { isScrollNearBottom, resolveSessionScrollTop } from '../utils/chat-scroll-position';
+import { setSessionModel } from '../utils/model-cycle';
 
 type AttachedFile = {
   name: string;
@@ -38,11 +38,28 @@ export function ChatView() {
   const activeTurn = useActiveTurn();
   const pendingTurns = usePendingTurns();
   const executionClock = useActiveExecutionClock();
-  const appConfig = useAppConfig();
   const setGlobalNotice = useAppStore((s) => s.setGlobalNotice);
   const { continueSession, stopSession, isElectron } = useIPC();
   const [prompt, setPrompt] = useSessionInputDraft(activeSessionId);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [bindingSets, setBindingSets] = useState<ApiConfigSet[] | null>(null);
+  const [bindingChoice, setBindingChoice] = useState('');
+  const [bindingModel, setBindingModel] = useState('');
+  useEffect(() => {
+    setBindingSets(null);
+    setBindingChoice('');
+    setBindingModel('');
+  }, [activeSessionId]);
+  const openBinding = async () => {
+    try {
+      const config = await window.electronAPI.config.get();
+      setBindingSets(config.configSets || []);
+      setBindingChoice('');
+      setBindingModel('');
+    } catch (error) {
+      setGlobalNotice({ id: `binding-${Date.now()}`, type: 'error', message: String(error) });
+    }
+  };
   const [activeConnectors, setActiveConnectors] = useState<
     { id: string; name: string; connected: boolean; toolCount: number }[]
   >([]);
@@ -690,7 +707,12 @@ export function ChatView() {
         className="relative h-12 border-b border-border-muted grid grid-cols-[1fr_auto_1fr] items-center px-4 lg:px-8 bg-background/88 backdrop-blur-md"
       >
         <div className="text-[11px] font-medium tracking-[0.08em] uppercase text-text-muted">
-          Open Cowork
+          WorkBoxs
+          {activeSession.agentSnapshot?.name && (
+            <span className="ml-2 normal-case tracking-normal" title={t('chat.boundAgent')}>
+              · {activeSession.agentSnapshot.name}
+            </span>
+          )}
         </div>
         <h2
           ref={titleRef}
@@ -735,9 +757,7 @@ export function ChatView() {
         >
           {displayedMessages.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-28 text-text-muted space-y-3 text-center">
-              <p className="text-[11px] uppercase tracking-[0.16em] text-text-muted/80">
-                Open Cowork
-              </p>
+              <p className="text-[11px] uppercase tracking-[0.16em] text-text-muted/80">WorkBoxs</p>
               <p className="text-base text-text-secondary">{t('chat.startConversation')}</p>
             </div>
           ) : (
@@ -877,11 +897,147 @@ export function ChatView() {
                 className="flex-1 resize-none bg-transparent border-none outline-none text-text-primary placeholder:text-text-muted text-[15px] py-2"
               />
 
+              {activeSession.modelBindingStatus && activeSession.modelBindingStatus !== 'ready' && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+                  <span>{t(`chat.binding.${activeSession.modelBindingStatus}`)}</span>
+                  <button type="button" className="underline" onClick={() => void openBinding()}>
+                    {t('chat.binding.choose')}
+                  </button>
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => {
+                      useAppStore.getState().setSettingsTab('api');
+                      useAppStore.getState().setShowSettings(true);
+                    }}
+                  >
+                    {t('api.openSettingsAction')}
+                  </button>
+                  {bindingSets && (
+                    <>
+                      <select
+                        aria-label={t('chat.binding.choose')}
+                        value={bindingChoice}
+                        onChange={(event) => {
+                          setBindingChoice(event.target.value);
+                          setBindingModel('');
+                        }}
+                        className="bg-background border border-border-subtle rounded px-2 py-1"
+                      >
+                        <option value="">{t('chat.binding.choose')}</option>
+                        {bindingSets.flatMap((set) =>
+                          Object.entries(set.profiles).map(
+                            ([key, profile]) =>
+                              profile && (
+                                <option
+                                  key={`${set.id}:${key}`}
+                                  value={JSON.stringify([set.id, key])}
+                                >
+                                  {set.name} · {key}
+                                </option>
+                              )
+                          )
+                        )}
+                      </select>
+                      <select
+                        aria-label={t('chat.noModel')}
+                        value={bindingModel}
+                        onChange={(event) => setBindingModel(event.target.value)}
+                        className="bg-background border border-border-subtle rounded px-2 py-1"
+                      >
+                        <option value="">{t('chat.noModel')}</option>
+                        {bindingChoice &&
+                          (() => {
+                            const [id, key] = JSON.parse(bindingChoice);
+                            const set = bindingSets.find((item) => item.id === id);
+                            return (
+                              set?.profiles[key as keyof typeof set.profiles]?.supportedModels || []
+                            ).map((model) => (
+                              <option key={model} value={model}>
+                                {model}
+                              </option>
+                            ));
+                          })()}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!bindingChoice || !bindingModel || isSessionRunning}
+                        className="underline disabled:opacity-50"
+                        onClick={() => {
+                          if (!activeSessionId || !bindingChoice || !bindingModel) return;
+                          const [setId, profileKey] = JSON.parse(bindingChoice);
+                          void window.electronAPI
+                            .invoke({
+                              type: 'session.bindModelConfig',
+                              payload: {
+                                sessionId: activeSessionId,
+                                setId,
+                                profileKey,
+                                model: bindingModel,
+                              },
+                            })
+                            .then(() => setBindingSets(null))
+                            .catch((error) =>
+                              setGlobalNotice({
+                                id: `binding-${Date.now()}`,
+                                type: 'error',
+                                message: error instanceof Error ? error.message : String(error),
+                              })
+                            );
+                        }}
+                      >
+                        {t('chat.binding.confirm')}
+                      </button>
+                      <button
+                        type="button"
+                        className="underline"
+                        onClick={() => setBindingSets(null)}
+                      >
+                        {t('chat.binding.cancel')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
               <div className="flex items-center gap-2">
-                {/* Model display */}
-                <span className="hidden sm:inline-flex px-2.5 py-1 rounded-full border border-border-subtle bg-background/60 text-xs text-text-muted">
-                  {appConfig?.model || t('chat.noModel')}
-                </span>
+                <select
+                  aria-label={t('chat.noModel')}
+                  value={
+                    (activeSession?.supportedModels || []).includes(activeSession?.model || '')
+                      ? activeSession?.model || ''
+                      : ''
+                  }
+                  disabled={!activeSession?.supportedModels?.length}
+                  title={
+                    !activeSession?.supportedModels?.length
+                      ? t('chat.sessionModelsUnavailable')
+                      : undefined
+                  }
+                  onChange={(event) => {
+                    if (!activeSessionId) return;
+                    void setSessionModel(activeSessionId, event.target.value).catch((error) => {
+                      setGlobalNotice({
+                        id: `notice-model-error-${Date.now()}`,
+                        type: 'error',
+                        message: error instanceof Error ? error.message : String(error),
+                      });
+                    });
+                  }}
+                  className="max-w-40 px-2.5 py-1 rounded-full border border-border-subtle bg-background text-xs text-text-muted"
+                >
+                  {!(activeSession?.supportedModels || []).includes(activeSession?.model || '') && (
+                    <option value="">
+                      {activeSession?.supportedModels?.length
+                        ? t('chat.noModel')
+                        : t('chat.sessionModelsUnavailable')}
+                    </option>
+                  )}
+                  {(activeSession?.supportedModels || []).map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                </select>
 
                 {canStop && (
                   <button

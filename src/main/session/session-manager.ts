@@ -24,7 +24,7 @@ import type {
   TraceStep,
   FileAttachmentContent,
 } from '../../renderer/types';
-import type { DatabaseInstance, TraceStepRow } from '../db/database';
+import type { DatabaseInstance, SessionRow, TraceStepRow } from '../db/database';
 import { PathResolver } from '../sandbox/path-resolver';
 import { SessionNotFoundError } from './session-errors';
 import {
@@ -61,7 +61,12 @@ import { buildScheduledTaskTitle } from '../../shared/schedule/task-title';
 import { MAX_RENAMED_SESSION_TITLE_LENGTH } from '../../shared/session-title';
 
 interface AgentRunner {
-  run(session: Session, prompt: string, existingMessages: Message[]): Promise<void>;
+  run(
+    session: Session,
+    prompt: string,
+    existingMessages: Message[],
+    configSnapshot?: ReturnType<typeof configStore.getAll>
+  ): Promise<void>;
   cancel(sessionId: string): void;
   clearSdkSession?(sessionId: string): void;
   clearAllSdkSessions?(): void;
@@ -92,8 +97,14 @@ export class SessionManager {
   private pluginRuntimeService?: PluginRuntimeService;
   private extensionManager?: AgentRuntimeExtensionManager;
   private activeSessions: Map<string, AbortController> = new Map();
-  private promptQueues: Map<string, Array<{ prompt: string; content?: ContentBlock[] }>> =
-    new Map();
+  private promptQueues: Map<
+    string,
+    Array<{
+      prompt: string;
+      content?: ContentBlock[];
+      config: ReturnType<typeof configStore.getAll>;
+    }>
+  > = new Map();
   private pendingPermissions: Map<string, (result: PermissionResult) => void> = new Map();
   private pendingSudoPasswords: Map<
     string,
@@ -142,7 +153,7 @@ export class SessionManager {
    */
   private createAgentRunner(): void {
     this.agentRunner = this.createCoworkAgentRunner();
-    log('[SessionManager] Using Open Cowork agent runner');
+    log('[SessionManager] Using WorkBoxs agent runner');
   }
 
   private createCoworkAgentRunner(): CoworkAgentRunner {
@@ -265,14 +276,20 @@ export class SessionManager {
     cwd?: string,
     allowedTools?: string[],
     content?: ContentBlock[],
-    memoryEnabled?: boolean
+    memoryEnabled?: boolean,
+    model?: string
   ): Promise<Session> {
     log('[SessionManager] Starting new session:', title);
 
+    const config = configStore.getAll();
     const session = this.createSession(title, cwd, allowedTools, memoryEnabled);
+    session.model = model === undefined ? config.model : model.trim();
+    if (!session.model) throw new Error('模型不能为空');
+    const snapshot = this.withSelectedModel(config, session.model);
+    this.validateRuntimeConfig(snapshot);
 
-    // Save to database
-    this.saveSession(session);
+    // Save the identity captured with the model, rather than rereading global state.
+    this.saveSession(session, snapshot);
 
     // Start processing the prompt with content blocks
     this.enqueuePrompt(session, prompt, content);
@@ -332,7 +349,7 @@ export class SessionManager {
   }
 
   // Save session to database
-  private saveSession(session: Session) {
+  private saveSession(session: Session, config: ReturnType<typeof configStore.getAll>) {
     this.db.sessions.create({
       id: session.id,
       title: session.title,
@@ -344,9 +361,26 @@ export class SessionManager {
       allowed_tools: JSON.stringify(session.allowedTools),
       memory_enabled: session.memoryEnabled ? 1 : 0,
       model: session.model || null,
+      config_set_id: config.activeConfigSetId,
+      profile_key: config.activeProfileKey,
       created_at: session.createdAt,
       updated_at: session.updatedAt,
     });
+  }
+
+  private getSessionModelState(row: SessionRow): 'unbound' | 'invalid' | 'empty' | 'ready' {
+    if (!row.config_set_id && !row.profile_key) return 'unbound';
+    const set = configStore.getAll().configSets.find((item) => item.id === row.config_set_id);
+    const profile = set?.profiles[row.profile_key as keyof typeof set.profiles];
+    if (!set || !profile || !row.profile_key) return 'invalid';
+    return profile.supportedModels?.length ? 'ready' : 'empty';
+  }
+
+  private getSessionSupportedModels(row: SessionRow): string[] {
+    if (!row.config_set_id || !row.profile_key) return [];
+    const set = configStore.getAll().configSets.find((item) => item.id === row.config_set_id);
+    const profile = set?.profiles[row.profile_key as keyof typeof set.profiles];
+    return [...(profile?.supportedModels ?? [])];
   }
 
   // Load session from database
@@ -381,6 +415,8 @@ export class SessionManager {
       allowedTools,
       memoryEnabled: row.memory_enabled === 1,
       model: row.model || undefined,
+      supportedModels: this.getSessionSupportedModels(row),
+      modelBindingStatus: this.getSessionModelState(row),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -426,6 +462,8 @@ export class SessionManager {
         allowedTools,
         memoryEnabled: row.memory_enabled === 1,
         model: row.model || undefined,
+        supportedModels: this.getSessionSupportedModels(row),
+        modelBindingStatus: this.getSessionModelState(row),
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       };
@@ -644,7 +682,8 @@ export class SessionManager {
   private async processPrompt(
     session: Session,
     prompt: string,
-    content?: ContentBlock[]
+    content: ContentBlock[] | undefined,
+    config: ReturnType<typeof configStore.getAll>
   ): Promise<void> {
     const traceId = generateTraceId();
     return runWithLogContext({ sessionId: session.id, traceId }, async () => {
@@ -711,19 +750,13 @@ export class SessionManager {
         );
         const messagesForContext = [...existingMessages, userMessage];
 
-        // Update session model to match current config (may have changed since session creation)
-        const currentModel = configStore.get('model');
-        if (currentModel && currentModel !== session.model) {
-          session.model = currentModel;
-          this.db.sessions.update(session.id, { model: currentModel });
-          this.sendToRenderer({
-            type: 'session.update',
-            payload: { sessionId: session.id, updates: { model: currentModel } },
-          });
-        }
-
-        // Run the agent
-        await this.agentRunner.run(session, enhancedPrompt, messagesForContext);
+        // The submitted snapshot, not the latest selection, belongs to this turn.
+        await this.agentRunner.run(
+          { ...session, model: config.model },
+          enhancedPrompt,
+          messagesForContext,
+          config
+        );
 
         if (this.extensionManager) {
           const stableMessages = this.getMessages(session.id);
@@ -739,7 +772,7 @@ export class SessionManager {
         }
 
         // 标题生成不再与首轮对话并发，避免与主请求竞争同一上游配额/通道导致体感变慢。
-        this.runSessionTitleGeneration(session, prompt, existingMessages).catch((err) =>
+        this.runSessionTitleGeneration(session, prompt, existingMessages, config).catch((err) =>
           logCtxError('[SessionManager] Title generation failed:', err)
         );
       } catch (error) {
@@ -775,7 +808,8 @@ export class SessionManager {
   private async runSessionTitleGeneration(
     session: Session,
     prompt: string,
-    existingMessages: Message[]
+    existingMessages: Message[],
+    config?: ReturnType<typeof configStore.getAll>
   ): Promise<void> {
     const token = Symbol(`title:${session.id}`);
     this.titleGenerationTokens.set(session.id, token);
@@ -799,7 +833,7 @@ export class SessionManager {
             return null;
           }
           const title = await this.withTimeout(
-            this.generateTitleWithConfig(titlePrompt),
+            this.generateTitleWithConfig(titlePrompt, config),
             TITLE_GENERATION_TIMEOUT_MS,
             session.id
           );
@@ -855,14 +889,165 @@ export class SessionManager {
     });
   }
 
-  private async generateTitleWithConfig(titlePrompt: string): Promise<string | null> {
-    // Always use pi-ai SDK for title generation
-    return normalizeGeneratedTitle(await generateTitleWithSdk(titlePrompt, configStore.getAll()));
+  private async generateTitleWithConfig(
+    titlePrompt: string,
+    config = configStore.getAll()
+  ): Promise<string | null> {
+    // Session title generation receives the turn snapshot; standalone previews use global config.
+    return normalizeGeneratedTitle(await generateTitleWithSdk(titlePrompt, config));
+  }
+
+  private withSelectedModel(
+    config: ReturnType<typeof configStore.getAll>,
+    model: string
+  ): ReturnType<typeof configStore.getAll> {
+    const profiles = {
+      ...config.profiles,
+      [config.activeProfileKey]: { ...config.profiles[config.activeProfileKey]!, model },
+    };
+    return {
+      ...config,
+      model,
+      profiles,
+      configSets: config.configSets.map((set) =>
+        set.id === config.activeConfigSetId
+          ? {
+              ...set,
+              provider: config.provider,
+              customProtocol: config.customProtocol!,
+              activeProfileKey: config.activeProfileKey,
+              profiles,
+            }
+          : set
+      ),
+    };
+  }
+
+  private validateRuntimeConfig(config: ReturnType<typeof configStore.getAll>): void {
+    if (!config.model?.trim()) throw new Error('请选择有效模型');
+    const allowed = config.profiles[config.activeProfileKey]?.supportedModels;
+    if (!allowed?.includes(config.model)) {
+      throw new Error('所选模型不在当前 API 配置的支持列表中，请在 API 设置中添加');
+    }
+    const prefix = config.model.split('/')[0].toLowerCase();
+    const knownProviders: Record<string, string> = {
+      anthropic: 'anthropic',
+      openai: 'openai',
+      google: 'gemini',
+      gemini: 'gemini',
+      openrouter: 'openrouter',
+      ollama: 'ollama',
+    };
+    if (
+      config.model.includes('/') &&
+      knownProviders[prefix] &&
+      config.provider !== 'custom' &&
+      config.provider !== 'openrouter' &&
+      config.provider !== 'ollama' &&
+      knownProviders[prefix] !== config.provider
+    ) {
+      throw new Error('不能在当前会话中选择其他供应商的模型');
+    }
+    if (config.provider === 'custom' && !config.baseUrl?.trim()) {
+      throw new Error('自定义供应商需要配置 API 地址');
+    }
+    if (!configStore.hasUsableCredentialsForActiveSet(config)) {
+      throw new Error('会话绑定的模型配置缺少可用凭证，请检查 API 设置');
+    }
+  }
+
+  private resolveSessionConfig(
+    sessionId: string,
+    model?: string
+  ): ReturnType<typeof configStore.getAll> {
+    const row = this.db.sessions.get(sessionId);
+    if (!row) throw new SessionNotFoundError(sessionId);
+    const current = configStore.getAll();
+    const setId = row.config_set_id;
+    const profileKey = row.profile_key;
+    if (!setId && !profileKey) throw new Error('会话尚未绑定模型配置，请先选择配置');
+    const set = current.configSets.find((item) => item.id === setId);
+    const profile = set?.profiles[profileKey as keyof typeof set.profiles];
+    if (!set || !profile || !profileKey) {
+      throw new Error('会话绑定的配置集或供应商配置已失效，请检查 API 设置');
+    }
+    const provider = profileKey.startsWith('custom:') ? 'custom' : profileKey;
+    const customProtocol = profileKey.startsWith('custom:')
+      ? profileKey.slice(7)
+      : set.customProtocol;
+    const snapshot = {
+      ...current,
+      provider: provider as typeof current.provider,
+      customProtocol: customProtocol as typeof current.customProtocol,
+      activeConfigSetId: set.id,
+      configSets: current.configSets.map((item) =>
+        item.id === set.id
+          ? {
+              ...item,
+              provider: provider as typeof current.provider,
+              customProtocol: customProtocol as NonNullable<typeof current.customProtocol>,
+              activeProfileKey: profileKey as typeof current.activeProfileKey,
+            }
+          : item
+      ),
+      activeProfileKey: profileKey as typeof current.activeProfileKey,
+      profiles: structuredClone(set.profiles),
+      apiKey: profile.apiKey,
+      baseUrl: profile.baseUrl,
+      model: model ?? row.model ?? profile.model,
+      contextWindow: profile.contextWindow,
+      maxTokens: profile.maxTokens,
+      enableThinking: set.enableThinking,
+    };
+    const selectedSnapshot = this.withSelectedModel(snapshot, snapshot.model);
+    this.validateRuntimeConfig(selectedSnapshot);
+    return selectedSnapshot;
+  }
+
+  bindModelConfig(sessionId: string, setId: string, profileKey: string, model: string): void {
+    const row = this.db.sessions.get(sessionId);
+    if (!row) throw new SessionNotFoundError(sessionId);
+    if (
+      row.status === 'running' ||
+      this.activeSessions.has(sessionId) ||
+      this.promptQueues.get(sessionId)?.length
+    ) {
+      throw new Error('会话运行期间不能更换绑定配置');
+    }
+    const set = configStore.getAll().configSets.find((item) => item.id === setId);
+    const profile = set?.profiles[profileKey as keyof typeof set.profiles];
+    if (!set || !profile || !profile.supportedModels?.includes(model)) {
+      throw new Error('所选配置或模型已失效，请重新选择');
+    }
+    this.db.sessions.update(sessionId, { config_set_id: setId, profile_key: profileKey, model });
+    this.sendToRenderer({
+      type: 'session.update',
+      payload: {
+        sessionId,
+        updates: {
+          model,
+          supportedModels: [...profile.supportedModels],
+          modelBindingStatus: 'ready',
+        },
+      },
+    });
+  }
+
+  setModel(sessionId: string, model: string): void {
+    if (typeof model !== 'string' || !model.trim()) throw new Error('请选择有效模型');
+    const normalized = model.trim();
+    this.resolveSessionConfig(sessionId, normalized);
+    this.db.sessions.update(sessionId, { model: normalized });
+    this.sendToRenderer({
+      type: 'session.update',
+      payload: { sessionId, updates: { model: normalized } },
+    });
   }
 
   private enqueuePrompt(session: Session, prompt: string, content?: ContentBlock[]): void {
+    const config = this.resolveSessionConfig(session.id);
     const queue = this.promptQueues.get(session.id) || [];
-    queue.push({ prompt, content });
+    queue.push({ prompt, content, config });
     this.promptQueues.set(session.id, queue);
 
     if (!this.activeSessions.has(session.id)) {
@@ -908,7 +1093,7 @@ export class SessionManager {
             return; // finally handles cleanup
           }
 
-          await this.processPrompt(latestSession, item.prompt, item.content);
+          await this.processPrompt(latestSession, item.prompt, item.content, item.config);
 
           if (controller.signal.aborted) return; // finally handles cleanup
         }

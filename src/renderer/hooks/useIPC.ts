@@ -449,7 +449,13 @@ export function useIPC() {
 
   // Start a new session
   const startSession = useCallback(
-    async (title: string, promptOrContent: string | ContentBlock[], cwd?: string) => {
+    async (
+      title: string,
+      promptOrContent: string | ContentBlock[],
+      cwd?: string,
+      model?: string,
+      agentName?: string
+    ) => {
       setLoading(true);
       console.log('[useIPC] Starting session:', title);
 
@@ -473,6 +479,7 @@ export function useIPC() {
           createdAt: Date.now(),
           updatedAt: Date.now(),
           cwd: cwd || '',
+          model,
           mountedPaths: [],
           allowedTools: [
             'webfetch',
@@ -528,6 +535,8 @@ export function useIPC() {
             title,
             prompt,
             cwd,
+            model,
+            ...(agentName ? { agentName } : {}),
             content, // Send full content blocks including images
           },
         });

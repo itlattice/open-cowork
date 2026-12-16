@@ -43,7 +43,7 @@ import {
   exportOnConfigChange,
 } from './config/config-file-watcher';
 import { runConfigApiTest } from './config/config-test-routing';
-import { listOllamaModels } from './config/ollama-api';
+import { listProviderModels } from './config/provider-models';
 import { setPermissionRules, decidePermission } from './config/permission-rules-store';
 import { mcpConfigStore } from './mcp/mcp-config-store';
 import { getSandboxAdapter, shutdownSandbox } from './sandbox/sandbox-adapter';
@@ -83,7 +83,11 @@ import {
   localPathFromFileUrl,
   decodePathSafely,
 } from '../shared/local-file-path';
-import { eventRequiresSessionManager } from './client-event-utils';
+import {
+  assertRoleSessionAvailable,
+  eventRequiresSessionManager,
+  withStartModel,
+} from './client-event-utils';
 import { getUnsupportedWorkspacePathReason } from './workspace-path-constraints';
 import {
   log,
@@ -386,7 +390,7 @@ function setupTray() {
   }
 
   tray = new Tray(resolvedIconPath);
-  tray.setToolTip('Open Cowork');
+  tray.setToolTip('WorkBoxs');
 
   const contextMenu = Menu.buildFromTemplate([
     {
@@ -1310,10 +1314,10 @@ app
     startConfigFileWatcher();
 
     // Log environment variables for debugging
-    log('=== Open Cowork Starting ===');
+    log('=== WorkBoxs Starting ===');
     log('Config file:', configStore.getPath());
     log('Is configured:', configStore.isConfigured());
-    log('[Runtime] Using Open Cowork agent SDK for all providers');
+    log('[Runtime] Using WorkBoxs agent SDK for all providers');
     log('Developer logs:', enableDevLogs ? 'Enabled' : 'Disabled');
     log('Environment Variables:');
     log('  ANTHROPIC_AUTH_TOKEN:', process.env.ANTHROPIC_AUTH_TOKEN ? '✓ Set' : '✗ Not set');
@@ -1545,7 +1549,7 @@ app
   .catch((error) => {
     logError('[App] Startup failed:', error);
     const message = error instanceof Error ? error.message : 'Unknown startup error';
-    dialog.showErrorBox('Open Cowork 启动失败', `${message}\n\n请查看日志获取更多信息。`);
+    dialog.showErrorBox('WorkBoxs 启动失败', `${message}\n\n请查看日志获取更多信息。`);
     app.quit();
   });
 
@@ -2086,12 +2090,14 @@ ipcMain.handle(
   'config.listModels',
   async (
     _event,
-    payload: { provider: AppConfig['provider']; apiKey: string; baseUrl?: string }
-  ): Promise<ProviderModelInfo[]> => {
-    if (payload.provider !== 'ollama') {
-      return [];
+    payload: {
+      provider: AppConfig['provider'];
+      apiKey: string;
+      baseUrl?: string;
+      customProtocol?: AppConfig['customProtocol'];
     }
-    return listOllamaModels(payload);
+  ): Promise<ProviderModelInfo[]> => {
+    return listProviderModels(payload);
   }
 );
 
@@ -2753,7 +2759,7 @@ ipcMain.handle('logs.export', async () => {
       });
       archive.append(
         [
-          'Open Cowork diagnostic bundle',
+          'WorkBoxs diagnostic bundle',
           `Exported at: ${diagnosticsSummary.exportedAt}`,
           '',
           'Included files:',
@@ -3261,8 +3267,14 @@ ipcMain.handle('sandbox.retrySetup', async () => {
 });
 
 async function handleClientEvent(event: ClientEvent): Promise<unknown> {
+  assertRoleSessionAvailable(event);
   // Check if configured before starting sessions
-  if (event.type === 'session.start' && !configStore.hasUsableCredentialsForActiveSet()) {
+  if (
+    event.type === 'session.start' &&
+    !configStore.hasUsableCredentialsForActiveSet(
+      withStartModel(configStore.getAll(), event.payload.model)
+    )
+  ) {
     sendToRenderer({
       type: 'error',
       payload: {
@@ -3298,7 +3310,19 @@ async function handleClientEvent(event: ClientEvent): Promise<unknown> {
         event.payload.cwd,
         event.payload.allowedTools,
         event.payload.content,
-        event.payload.memoryEnabled
+        event.payload.memoryEnabled,
+        event.payload.model
+      );
+
+    case 'session.setModel':
+      return sm.setModel(event.payload.sessionId, event.payload.model);
+
+    case 'session.bindModelConfig':
+      return sm.bindModelConfig(
+        event.payload.sessionId,
+        event.payload.setId,
+        event.payload.profileKey,
+        event.payload.model
       );
 
     case 'session.continue':

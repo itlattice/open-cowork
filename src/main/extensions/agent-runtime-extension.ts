@@ -1,6 +1,7 @@
 import type { ToolDefinition } from '@mariozechner/pi-coding-agent';
 import type { TSchema } from '@sinclair/typebox';
 import type { Message, Session } from '../../renderer/types';
+import type { AppConfig } from '../config/config-store';
 
 export type AgentRuntimeCustomTool = ToolDefinition<TSchema, unknown>;
 
@@ -10,6 +11,9 @@ export interface BeforeSessionRunContext {
   existingMessages: Message[];
   isColdStart: boolean;
   sandboxIsolated?: boolean;
+  runtimeConfig?: AppConfig;
+  skillPaths?: string[];
+  subagentSkillRoots?: { builtin: string; global: string; project: string[] };
 }
 
 export interface BeforeSessionRunResult {

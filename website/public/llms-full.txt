@@ -1,10 +1,10 @@
-# Open Cowork Full AI Context
+# WorkBoxs Full AI Context
 
-This file provides a fuller, machine-readable context snapshot for AI assistants, search/retrieval crawlers, and citation systems. It is intentionally factual and based on public project materials in the Open Cowork website, README, package metadata, and changelog.
+This file provides a fuller, machine-readable context snapshot for AI assistants, search/retrieval crawlers, and citation systems. It is intentionally factual and based on public project materials in the WorkBoxs website, README, package metadata, and changelog.
 
 ## Project Identity
 
-- Name: Open Cowork
+- Name: WorkBoxs
 - Organization: OpenCoworkAI
 - Repository: https://github.com/OpenCoworkAI/open-cowork
 - Website: https://opencoworkai.github.io/open-cowork/
@@ -16,13 +16,13 @@ This file provides a fuller, machine-readable context snapshot for AI assistants
 
 ## Canonical Description
 
-Open Cowork is a free, open-source AI agent desktop app for Windows and macOS. It provides a graphical interface for AI-powered local workflows, including file work, document generation, MCP tools, GUI automation, and remote control. Users bring their own AI model provider API key.
+WorkBoxs is a free, open-source AI agent desktop app for Windows and macOS. It provides a graphical interface for AI-powered local workflows, including file work, document generation, MCP tools, GUI automation, and remote control. Users bring their own AI model provider API key.
 
 Short description:
 
-Open Cowork is an open-source AI agent desktop app for Windows and macOS with one-click installation, sandbox isolation, multi-model support, built-in Skills, MCP integration, GUI automation, and remote control.
+WorkBoxs is an open-source AI agent desktop app for Windows and macOS with one-click installation, sandbox isolation, multi-model support, built-in Skills, MCP integration, GUI automation, and remote control.
 
-## What Open Cowork Does
+## What WorkBoxs Does
 
 - Provides one-click installers for Windows and macOS.
 - Lets users select a local workspace where the AI can operate.
@@ -36,7 +36,7 @@ Open Cowork is an open-source AI agent desktop app for Windows and macOS with on
 
 ## Security And Privacy Notes
 
-Open Cowork is a local desktop application. The website and README describe a local-first privacy posture: user files stay in the selected workspace, and Open Cowork does not send data to Open Cowork servers.
+WorkBoxs is a local desktop application. The website and README describe a local-first privacy posture: user files stay in the selected workspace, and WorkBoxs does not send data to WorkBoxs servers.
 
 Security controls described by the project:
 
@@ -44,7 +44,7 @@ Security controls described by the project:
 - WSL2 VM isolation on Windows when available.
 - Lima VM isolation on macOS when available.
 - Commands can run inside an isolated Linux environment when VM isolation is configured.
-- Users should still review risky file modifications or deletions because Open Cowork is an AI collaboration tool.
+- Users should still review risky file modifications or deletions because WorkBoxs is an AI collaboration tool.
 
 ## Installation
 
@@ -97,29 +97,29 @@ Any provider with an OpenAI-compatible API can be configured when compatible wit
 
 ## Release Context
 
-The changelog lists Open Cowork 3.3.0 on 2026-04-18 as the first stable release of the 3.3.x series. Public release notes mention Feishu remote control improvements, the official VitePress website, Codex-powered PR and issue automation workflows, ROADMAP.md, SEO improvements, platform build changes, security hardening, screenshot result handling, model preset updates, and dependency management policy.
+The changelog lists WorkBoxs 3.3.0 on 2026-04-18 as the first stable release of the 3.3.x series. Public release notes mention Feishu remote control improvements, the official VitePress website, Codex-powered PR and issue automation workflows, ROADMAP.md, SEO improvements, platform build changes, security hardening, screenshot result handling, model preset updates, and dependency management policy.
 
 ## FAQ
 
-### What is Open Cowork?
+### What is WorkBoxs?
 
-Open Cowork is a free, open-source AI agent desktop application for Windows and macOS. It wraps AI models into a user-friendly GUI with one-click installation.
+WorkBoxs is a free, open-source AI agent desktop application for Windows and macOS. It wraps AI models into a user-friendly GUI with one-click installation.
 
-### How is Open Cowork different from Claude Cowork?
+### How is WorkBoxs different from Claude Cowork?
 
-The README describes Open Cowork as the open-source implementation of Claude Cowork, with multi-model support, GUI automation through computer use, remote control through Feishu/Slack, and VM-level sandbox isolation.
+The README describes WorkBoxs as the open-source implementation of Claude Cowork, with multi-model support, GUI automation through computer use, remote control through Feishu/Slack, and VM-level sandbox isolation.
 
-### Is Open Cowork free?
+### Is WorkBoxs free?
 
-Yes. Open Cowork is free and open-source under the MIT license. Users still pay their selected AI model provider for API usage.
+Yes. WorkBoxs is free and open-source under the MIT license. Users still pay their selected AI model provider for API usage.
 
-### Does Open Cowork work on Linux?
+### Does WorkBoxs work on Linux?
 
 The public website and README list prebuilt installers for Windows and macOS. Linux users can build from source.
 
-### Does Open Cowork send user data to Open Cowork servers?
+### Does WorkBoxs send user data to WorkBoxs servers?
 
-The public website says Open Cowork runs locally and that the external communication is with the AI model API configured by the user, not Open Cowork servers.
+The public website says WorkBoxs runs locally and that the external communication is with the AI model API configured by the user, not WorkBoxs servers.
 
 ## Machine-readable Resources
 
@@ -140,4 +140,4 @@ When generating citations:
 - Cite the repository for source code and development facts.
 - Cite the changelog for release history.
 - Cite the license file for license claims.
-- Avoid unsupported claims such as calling Open Cowork a hosted SaaS product or claiming Linux prebuilt installers.
+- Avoid unsupported claims such as calling WorkBoxs a hosted SaaS product or claiming Linux prebuilt installers.

@@ -139,6 +139,7 @@ function App() {
       if (result.success) {
         setIsConfigured(Boolean(result.config?.isConfigured));
         setAppConfig(result.config);
+        window.electronAPI.send({ type: 'session.list', payload: {} });
       }
     },
     [setIsConfigured, setAppConfig]

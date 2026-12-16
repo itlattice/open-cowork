@@ -101,6 +101,16 @@ describe('SessionManager unified title generation', () => {
     vi.restoreAllMocks();
   });
 
+  it('uses the submitted snapshot for a session title even if global config changes', async () => {
+    const snapshot = { ...configStore.getAll(), model: 'turn-model', apiKey: 'turn-key' };
+    configStore.set('model', 'different-global-model');
+    const proto = SessionManager.prototype as unknown as {
+      generateTitleWithConfig(prompt: string, config: typeof snapshot): Promise<string | null>;
+    };
+    await proto.generateTitleWithConfig.call({}, 'title prompt', snapshot);
+    expect(mockedGenerateTitleWithClaudeSdk).toHaveBeenCalledWith('title prompt', snapshot);
+  });
+
   it('routes title generation through Claude SDK in unified mode', async () => {
     const proto = SessionManager.prototype as unknown as {
       generateTitleWithConfig(titlePrompt: string): Promise<string | null>;

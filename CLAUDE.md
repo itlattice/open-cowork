@@ -26,7 +26,7 @@ Husky 9 的 CLI 不支持用 `husky --version` 查询版本：它会把 `--versi
 
 ## 架构概览
 
-Open Cowork 是基于 Electron 的 AI agent 桌面应用，界面使用 React/Tailwind。`vite.config.ts` 分别构建主进程、preload 和 renderer；electron-builder 负责打包。该配置中的主进程依赖外置规则及图像缩放 worker 的打包辅助逻辑会影响正式构建。
+WorkBoxs 是基于 Electron 的 AI agent 桌面应用，界面使用 React/Tailwind。`vite.config.ts` 分别构建主进程、preload 和 renderer；electron-builder 负责打包。该配置中的主进程依赖外置规则及图像缩放 worker 的打包辅助逻辑会影响正式构建。
 
 - `src/main/index.ts` 管理应用生命周期、初始化服务并注册 IPC。`src/preload/index.ts` 通过受限的 `window.electronAPI` 暴露能力，通用客户端事件经过白名单校验。renderer 的 `src/renderer/hooks/useIPC.ts` 安装唯一的共享事件监听器，并将流式事件写入 `src/renderer/store/` 中的 Zustand 状态。IPC 契约分布在 `src/renderer/types/` 和 `src/shared/ipc-types.ts`；跨进程功能通常需要同步更新两端。
 - `src/main/session/session-manager.ts` 管理工作区会话、权限和持久化，并将模型执行委托给 `src/main/agent/agent-runner.ts`。Runner 使用 pi coding-agent 与 pi-ai 创建 agent 会话和路由模型，接入 MCP 工具与 Skills，再经 SessionManager 发出流式响应和 trace 事件。`src/main/db/database.ts` 使用 `better-sqlite3` 持久化会话、消息、trace 和计划任务。

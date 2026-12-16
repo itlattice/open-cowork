@@ -4,6 +4,7 @@ import { useAppStore } from '../store';
 import { useIPC } from '../hooks/useIPC';
 import type { ContentBlock } from '../types';
 import { getInitialSessionTitle } from '../../shared/session-title';
+import { modelChoices } from '../utils/model-cycle';
 import {
   FileText,
   BarChart3,
@@ -15,6 +16,9 @@ import {
   BookOpen,
   FileSearch,
 } from 'lucide-react';
+
+// Enable only after the independent-agent runtime passes security review.
+const INDEPENDENT_AGENT_CHAT_ENABLED = false;
 
 type AttachedFile = {
   name: string;
@@ -40,6 +44,15 @@ export function WelcomeView() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { startSession, changeWorkingDir, isElectron } = useIPC();
   const workingDir = useAppStore((state) => state.workingDir);
+  const appConfig = useAppStore((state) => state.appConfig);
+  const [selectedModel, setSelectedModel] = useState('');
+  const [selectedAgent, setSelectedAgent] = useState('');
+  useEffect(() => {
+    const choices = modelChoices(appConfig);
+    setSelectedModel(
+      choices.includes(appConfig?.model || '') ? appConfig!.model : choices[0] || ''
+    );
+  }, [appConfig]);
   const setGlobalNotice = useAppStore((state) => state.setGlobalNotice);
   const isConfigured = useAppStore((state) => state.isConfigured);
   const setShowSettings = useAppStore((state) => state.setShowSettings);
@@ -349,7 +362,16 @@ export function WelcomeView() {
     setIsSubmitting(true);
     try {
       const sessionTitle = getInitialSessionTitle(currentPrompt, attachedFiles[0]?.name);
-      const session = await startSession(sessionTitle, contentBlocks, workingDir || undefined);
+      const session = await startSession(
+        sessionTitle,
+        contentBlocks,
+        workingDir || undefined,
+        selectedModel || undefined,
+        INDEPENDENT_AGENT_CHAT_ENABLED &&
+          appConfig?.subagent?.presets.some((agent) => agent.name === selectedAgent)
+          ? selectedAgent
+          : undefined
+      );
       if (session) {
         setPrompt('');
         if (textareaRef.current) {
@@ -450,7 +472,7 @@ export function WelcomeView() {
             />
             <div className="text-left">
               <h1 className="text-[2.35rem] md:text-[3.1rem] leading-none font-semibold tracking-[-0.05em] text-text-primary">
-                Open Cowork
+                WorkBoxs
               </h1>
             </div>
           </div>
@@ -601,6 +623,34 @@ export function WelcomeView() {
           {/* Bottom Actions */}
           <div className="flex items-center justify-between pt-3 border-t border-border-muted">
             <div className="flex items-center gap-3">
+              {INDEPENDENT_AGENT_CHAT_ENABLED && !appConfig?.subagentConfigError && (
+                <select
+                  aria-label={t('welcome.agentRole')}
+                  value={selectedAgent}
+                  onChange={(event) => setSelectedAgent(event.target.value)}
+                  className="max-w-40 bg-transparent text-sm text-text-secondary"
+                >
+                  <option value="">{t('welcome.defaultAgent')}</option>
+                  {(appConfig?.subagent?.presets || []).map((agent) => (
+                    <option key={agent.name} value={agent.name}>
+                      {agent.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label={t('chat.noModel')}
+                value={selectedModel}
+                onChange={(e) => setSelectedModel(e.target.value)}
+                className="max-w-40 bg-transparent text-sm text-text-secondary"
+              >
+                {!selectedModel && <option value="">{t('chat.noModel')}</option>}
+                {modelChoices(appConfig).map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={handleSelectFolder}

@@ -1,6 +1,10 @@
 import { useEffect } from 'react';
 import { useAppStore, type GlobalNotice } from '../store';
-import { createModelCycleKeydownHandler, type ModelCycleTarget } from '../utils/model-cycle';
+import {
+  createModelCycleKeydownHandler,
+  setSessionModel,
+  type ModelCycleTarget,
+} from '../utils/model-cycle';
 
 function noticeForCycledTarget(target: ModelCycleTarget): GlobalNotice {
   if (target.kind === 'set') {
@@ -43,11 +47,13 @@ export function useModelCycleShortcut() {
           config: state.appConfig,
           settingsOpen: state.showSettings,
           configModalOpen: state.showConfigModal,
+          session: state.sessions.find((session) => session.id === state.activeSessionId) || null,
         };
       },
       cycleInFlight,
       switchSet: (id) => window.electronAPI.config.switchSet({ id }),
       saveModel: (model) => window.electronAPI.config.save({ model }),
+      setSessionModel,
       onCycled: (target) => {
         setGlobalNotice(noticeForCycledTarget(target));
       },

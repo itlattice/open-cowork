@@ -17,7 +17,7 @@ i18n
         translation: zhTranslations,
       },
     },
-    fallbackLng: 'en', // 默认语言
+    fallbackLng: 'zh', // 默认语言
     supportedLngs: ['en', 'zh'], // 支持的语言
     interpolation: {
       escapeValue: false, // React 已经处理了 XSS
@@ -25,7 +25,7 @@ i18n
     pluralSeparator: '_', // 复数分隔符
     contextSeparator: '_', // 上下文分隔符
     detection: {
-      order: ['localStorage', 'navigator'], // 先检查 localStorage，再检查浏览器语言
+      order: ['localStorage'], // 保留用户选择，否则使用默认语言
       caches: ['localStorage'], // 将语言选择保存到 localStorage
       lookupLocalStorage: 'i18nextLng', // localStorage key
     },

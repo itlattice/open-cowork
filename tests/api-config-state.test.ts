@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { shouldAutoDiscoverLocalOllamaBaseUrl } from '../src/shared/ollama-base-url';
 import {
+  isCurrentModelDiscoveryTarget,
   FALLBACK_PROVIDER_PRESETS,
   buildApiConfigSnapshot,
   getModelInputGuidance,
@@ -17,6 +18,16 @@ import {
 const hookPath = path.resolve(process.cwd(), 'src/renderer/hooks/useApiConfigState.ts');
 
 describe('api config state helpers', () => {
+  it('rejects stale model discovery after credentials change', () => {
+    const requested = {
+      provider: 'openai' as const,
+      activeProfileKey: 'openai' as const,
+      baseUrl: 'https://example.test',
+      apiKey: 'old',
+    };
+    expect(isCurrentModelDiscoveryTarget(requested, requested)).toBe(true);
+    expect(isCurrentModelDiscoveryTarget({ ...requested, apiKey: 'new' }, requested)).toBe(false);
+  });
   it('maps provider/protocol to profile key and back', () => {
     expect(profileKeyFromProvider('openrouter')).toBe('openrouter');
     expect(profileKeyFromProvider('ollama')).toBe('ollama');

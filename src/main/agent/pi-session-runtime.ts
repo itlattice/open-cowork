@@ -10,6 +10,7 @@ export interface PiSessionRuntimeSignatureInput {
   effectiveCwd?: string;
   apiKey?: string;
   subagent?: SubagentConfig;
+  roleSnapshot?: import('./role-session-policy').RoleSessionSnapshot;
 }
 
 function normalizeText(value: string | undefined): string {
@@ -34,5 +35,6 @@ export function buildPiSessionRuntimeSignature(input: PiSessionRuntimeSignatureI
     effectiveCwd: normalizeText(input.effectiveCwd),
     apiKeyFingerprint: fingerprintSecret(input.apiKey),
     subagent: input.subagent,
+    roleSnapshot: input.roleSnapshot ?? null,
   });
 }

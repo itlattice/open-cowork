@@ -15,7 +15,7 @@
  * docs rejected that field on *input* messages, but current DeepSeek V4 thinking
  * mode (the #231 endpoint) ignores it when `tools` are absent and *requires* it
  * on every subsequent request when `tools` are present — omitting it 400s with
- * "reasoning_content in the thinking mode must be passed back". Open Cowork is a
+ * "reasoning_content in the thinking mode must be passed back". WorkBoxs is a
  * tool-using agent, so stripping it would regress multi-turn V4 tool calls.
  */
 

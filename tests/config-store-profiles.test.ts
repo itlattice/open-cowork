@@ -48,6 +48,19 @@ describe('ConfigStore provider profiles', () => {
     mocks.seed = {};
   });
 
+  it('migrates and preserves the per-profile supported model list', () => {
+    mocks.seed = { provider: 'openai', model: 'legacy-model', apiKey: 'key' };
+    const store = new ConfigStore();
+    const profile = store.getAll().profiles.openai!;
+    expect(profile.supportedModels).toContain('legacy-model');
+    store.update({ profiles: { openai: { ...profile, supportedModels: [' a ', 'a', 'b'] } } });
+    expect(store.getAll().profiles.openai?.supportedModels).toEqual(['a', 'b']);
+    store.update({
+      profiles: { openai: { ...store.getAll().profiles.openai!, supportedModels: [] } },
+    });
+    expect(store.getAll().profiles.openai?.supportedModels).toEqual([]);
+  });
+
   it('migrates legacy single-profile fields into active profile', () => {
     mocks.seed = {
       provider: 'openai',

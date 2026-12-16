@@ -48,12 +48,6 @@ vi.mock('@mariozechner/pi-ai', () => ({
   completeSimple: mocks.completeSimple,
 }));
 
-vi.mock('../src/main/agent/shared-auth', () => ({
-  getSharedAuthStorage: () => ({
-    setRuntimeApiKey: mocks.setRuntimeApiKey,
-  }),
-}));
-
 vi.mock('../src/main/agent/pi-model-resolution', () => ({
   resolvePiRouteProtocol: (provider?: string, customProtocol?: string) => {
     if (provider === 'custom') {

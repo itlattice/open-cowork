@@ -254,7 +254,7 @@ export function resolveSyntheticPiModelFallback(
   const fallbackProvider =
     input.rawProvider === 'custom' || input.rawProvider === 'ollama'
       ? input.routeProtocol || 'anthropic'
-      : parsedProvider || input.rawProvider || input.routeProtocol || 'anthropic';
+      : input.rawProvider || input.routeProtocol || 'anthropic';
 
   return {
     provider: preservesExplicitPrefixedId ? parsedProvider || fallbackProvider : fallbackProvider,
@@ -341,7 +341,7 @@ export function applyPiModelRuntimeOverrides(
 ): Model<Api> {
   let nextModel = model;
   const isCustomProvider = options.rawProvider === 'custom' || options.configProvider === 'custom';
-  const shouldHonorConfiguredBaseUrl = options.rawProvider === 'openai' || isCustomProvider;
+  const shouldHonorConfiguredBaseUrl = Boolean(options.rawProvider || isCustomProvider);
   const modelHasBaseUrl = Boolean(nextModel.baseUrl);
 
   if (options.customBaseUrl && (shouldHonorConfiguredBaseUrl || !modelHasBaseUrl)) {

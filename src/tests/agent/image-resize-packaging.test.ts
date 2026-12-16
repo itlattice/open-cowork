@@ -17,7 +17,7 @@ import {
 } from '../../main/agent/image-resize-packaging';
 
 const WINDOWS_PACKED =
-  'C:\\Users\\me\\AppData\\Local\\Programs\\Open Cowork\\resources\\app.asar\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\utils\\image-resize-worker.js';
+  'C:\\Users\\me\\AppData\\Local\\Programs\\WorkBoxs\\resources\\app.asar\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\utils\\image-resize-worker.js';
 
 afterEach(() => {
   resetImageResizeReportingState();
@@ -84,7 +84,7 @@ describe('resolvePackagedWorkerSpecifier', () => {
 describe('selectPhotonModulePath', () => {
   it('prefers the unpacked photon module when it exists', () => {
     const packed =
-      'C:\\Program Files\\Open Cowork\\resources\\app.asar\\node_modules\\@silvia-odwyer\\photon-node\\photon_rs.js';
+      'C:\\Program Files\\WorkBoxs\\resources\\app.asar\\node_modules\\@silvia-odwyer\\photon-node\\photon_rs.js';
     const unpacked = rewriteAppAsarToUnpacked(packed);
     expect(selectPhotonModulePath(packed, (filePath) => filePath === unpacked)).toBe(unpacked);
     expect(selectPhotonModulePath(packed, () => false)).toBe(packed);

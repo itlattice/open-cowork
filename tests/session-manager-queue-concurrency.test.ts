@@ -51,6 +51,7 @@ vi.mock('../src/main/mcp/mcp-config-store', () => ({
 }));
 
 import { SessionManager } from '../src/main/session/session-manager';
+import { configStore } from '../src/main/config/config-store';
 
 // Helper: create a minimal mock DB
 function createMockDb() {
@@ -59,6 +60,8 @@ function createMockDb() {
       create: vi.fn(),
       get: vi.fn(() => ({
         id: 's1',
+        config_set_id: configStore.getAll().activeConfigSetId,
+        profile_key: configStore.getAll().activeProfileKey,
         title: 'Test',
         created_at: Date.now(),
         updated_at: Date.now(),
@@ -89,6 +92,16 @@ describe('SessionManager processQueue concurrency', () => {
   let sendToRenderer: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    configStore.set('apiKey', 'test-key');
+    const config = configStore.getAll();
+    configStore.update({
+      profiles: {
+        [config.activeProfileKey]: {
+          ...config.profiles[config.activeProfileKey]!,
+          supportedModels: [config.model],
+        },
+      },
+    });
     db = createMockDb();
     sendToRenderer = vi.fn();
   });

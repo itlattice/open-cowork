@@ -1,14 +1,9 @@
 import { AuthStorage, ModelRegistry } from '@mariozechner/pi-coding-agent';
 
-// Singleton — safe because Electron main process is single-threaded.
-// AuthStorage.create() is synchronous, so no async race possible.
-let sharedAuthStorage: AuthStorage | null = null;
-
-export function getSharedAuthStorage(): AuthStorage {
-  if (!sharedAuthStorage) {
-    sharedAuthStorage = AuthStorage.create();
-  }
-  return sharedAuthStorage;
+// Runtime overrides belong to a session, not the process. Each instance can
+// still use the SDK's normal file-backed OAuth and environment fallbacks.
+export function createRunAuthStorage(): AuthStorage {
+  return AuthStorage.create();
 }
 
 export { AuthStorage, ModelRegistry };

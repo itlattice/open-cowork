@@ -17,33 +17,33 @@ const FEATURE_LIST = [
   'MCP integration for browsers, Notion, and other desktop tools',
   'GUI automation through computer use',
   'Remote control through Feishu (Lark) and Slack',
-  'Local-first operation with no Open Cowork telemetry',
+  'Local-first operation with no WorkBoxs telemetry',
 ];
 const FAQ_ITEMS = [
   {
-    question: 'What is Open Cowork?',
+    question: 'What is WorkBoxs?',
     answer:
-      'Open Cowork is a free, open-source AI agent desktop application for Windows and macOS. It wraps AI models into a user-friendly GUI with one-click installation.',
+      'WorkBoxs is a free, open-source AI agent desktop application for Windows and macOS. It wraps AI models into a user-friendly GUI with one-click installation.',
   },
   {
     question: 'What AI models are supported?',
     answer:
-      'Open Cowork supports Claude through Anthropic or OpenRouter, OpenAI-compatible APIs, and models such as Gemini, DeepSeek, GLM, MiniMax, and Kimi.',
+      'WorkBoxs supports Claude through Anthropic or OpenRouter, OpenAI-compatible APIs, and models such as Gemini, DeepSeek, GLM, MiniMax, and Kimi.',
   },
   {
-    question: 'Is Open Cowork free?',
+    question: 'Is WorkBoxs free?',
     answer:
-      'Yes. Open Cowork is free and open-source under the MIT license. Users pay only for usage from their chosen AI model provider.',
+      'Yes. WorkBoxs is free and open-source under the MIT license. Users pay only for usage from their chosen AI model provider.',
   },
   {
     question: 'How does sandbox isolation work?',
     answer:
-      'Open Cowork uses WSL2 on Windows and Lima on macOS to run AI-executed commands inside an isolated Linux VM when available, with path-based workspace restrictions as a baseline.',
+      'WorkBoxs uses WSL2 on Windows and Lima on macOS to run AI-executed commands inside an isolated Linux VM when available, with path-based workspace restrictions as a baseline.',
   },
   {
-    question: 'Does Open Cowork send data to its own servers?',
+    question: 'Does WorkBoxs send data to its own servers?',
     answer:
-      'No. Open Cowork runs locally. The only external communication is with the AI model API configured by the user.',
+      'No. WorkBoxs runs locally. The only external communication is with the AI model API configured by the user.',
   },
 ];
 const STRUCTURED_DATA = {
@@ -59,7 +59,7 @@ const STRUCTURED_DATA = {
     {
       '@type': 'WebSite',
       '@id': `${SITE_URL}#website`,
-      name: 'Open Cowork',
+      name: 'WorkBoxs',
       url: SITE_URL,
       inLanguage: ['en', 'zh-CN'],
       publisher: { '@id': `${SITE_URL}#organization` },
@@ -67,7 +67,7 @@ const STRUCTURED_DATA = {
     {
       '@type': 'SoftwareApplication',
       '@id': `${SITE_URL}#software`,
-      name: 'Open Cowork',
+      name: 'WorkBoxs',
       description: PROJECT_DESCRIPTION,
       url: SITE_URL,
       image: OG_IMAGE,
@@ -100,7 +100,7 @@ const STRUCTURED_DATA = {
 };
 
 export default defineConfig({
-  title: 'Open Cowork',
+  title: 'WorkBoxs',
   description:
     'Open-source AI agent desktop app for Windows & macOS — one-click install Claude Code, MCP tools, and Skills with sandbox isolation and multi-model support.',
 
@@ -126,11 +126,11 @@ export default defineConfig({
       {
         rel: 'alternate',
         type: 'application/json',
-        title: 'Open Cowork project metadata',
+        title: 'WorkBoxs project metadata',
         href: '/open-cowork/project.json',
       },
     ],
-    ['meta', { name: 'application-name', content: 'Open Cowork' }],
+    ['meta', { name: 'application-name', content: 'WorkBoxs' }],
     [
       'meta',
       {
@@ -140,7 +140,7 @@ export default defineConfig({
     ],
     // Open Graph
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: 'Open Cowork — Open-Source AI Agent Desktop App' }],
+    ['meta', { property: 'og:title', content: 'WorkBoxs — Open-Source AI Agent Desktop App' }],
     [
       'meta',
       {
@@ -153,7 +153,7 @@ export default defineConfig({
     ['meta', { property: 'og:url', content: SITE_URL }],
     // Twitter Card
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-    ['meta', { name: 'twitter:title', content: 'Open Cowork — Open-Source AI Agent Desktop App' }],
+    ['meta', { name: 'twitter:title', content: 'WorkBoxs — Open-Source AI Agent Desktop App' }],
     [
       'meta',
       {
@@ -169,7 +169,7 @@ export default defineConfig({
       {
         name: 'keywords',
         content:
-          'Open Cowork, AI agent, desktop app, Claude Code, MCP, Skills, sandbox, open source, Windows, macOS, multi-model, PPTX generator, Feishu, Slack',
+          'WorkBoxs, AI agent, desktop app, Claude Code, MCP, Skills, sandbox, open source, Windows, macOS, multi-model, PPTX generator, Feishu, Slack',
       },
     ],
     // Schema.org JSON-LD

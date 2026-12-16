@@ -101,7 +101,7 @@ describe('MCP config normalization (issue #216)', () => {
     ).toBe(true);
   });
 
-  it('keeps valid Open Cowork servers and repairs agent-installed Tavily rows', () => {
+  it('keeps valid WorkBoxs servers and repairs agent-installed Tavily rows', () => {
     const document = loadFixture('mcp-config-mixed-agent-installed.json');
     const result = normalizeMcpConfigDocument(document);
 
@@ -186,7 +186,7 @@ describe('MCP config normalization (issue #216)', () => {
     expect(JSON.stringify(document)).toBe(before);
   });
 
-  it('leaves a canonical Open Cowork servers array unchanged', () => {
+  it('leaves a canonical WorkBoxs servers array unchanged', () => {
     const document = {
       servers: [
         {
